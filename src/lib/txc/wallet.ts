@@ -224,7 +224,7 @@ export async function buildAndSign(args: {
     psbt.addInput({
       hash: u.txid,
       index: u.vout,
-      nonWitnessUtxo: Buffer.from(prevHexes[i], "hex"),
+      nonWitnessUtxo: hexToBytes(prevHexes[i]),
     });
   });
 
@@ -244,12 +244,13 @@ export async function buildAndSign(args: {
   // If change is dust, it goes to miners as additional fee.
 
   const ecSigner = {
-    publicKey: Buffer.from(signer.publicKey),
-    sign: (hash: Buffer) => Buffer.from(signer.sign(new Uint8Array(hash))),
+    publicKey: signer.publicKey,
+    sign: (hash: Uint8Array) => signer.sign(new Uint8Array(hash)),
   };
   for (let i = 0; i < utxos.length; i++) {
     psbt.signInput(i, ecSigner as never);
   }
+
   psbt.finalizeAllInputs();
   const tx = psbt.extractTransaction();
   return { hex: tx.toHex(), feeSats: fee };
