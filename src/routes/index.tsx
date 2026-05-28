@@ -1,29 +1,46 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Your App" },
-      { name: "description", content: "Replace this with a one-sentence description of your app." },
-      { property: "og:title", content: "Your App" },
-      { property: "og:description", content: "Replace this with a one-sentence description of your app." },
+      { title: "TEXITcoin Wallet" },
+      {
+        name: "description",
+        content:
+          "A non-custodial, browser-based wallet for TEXITcoin (TXC). Your keys never leave this device.",
+      },
+      { property: "og:title", content: "TEXITcoin Wallet" },
+      {
+        property: "og:description",
+        content:
+          "Non-custodial TEXITcoin (TXC) wallet — create, import, send, and receive directly in your browser.",
+      },
     ],
   }),
-  component: Index,
+  component: IndexRoute,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
-  return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
-  );
+function IndexRoute() {
+  // Wallet code uses Web Crypto, WASM, and bitcoinjs-lib — render client-only.
+  const [Wallet, setWallet] = useState<React.ComponentType | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    import("@/components/wallet/Wallet").then((mod) => {
+      if (!cancelled) setWallet(() => mod.Wallet);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!Wallet) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">
+        Loading wallet…
+      </div>
+    );
+  }
+  return <Wallet />;
 }

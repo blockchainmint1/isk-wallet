@@ -1,0 +1,181 @@
+// Wallet primitives: HD derivation, WIF import, address generation.
+// Lazy-loads bitcoinjs-lib + tiny-secp256k1 (wasm) so SSR never touches them.
+import { Buffer } from "buffer";
+import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
+
+if (typeof globalThis !== "undefined" && !(globalThis as { Buffer?: unknown }).Buffer) {
+  (globalThis as { Buffer?: unknown }).Buffer = Buffer;
+}
+
+let initPromise: Promise<{
+  bitcoin: typeof import("bitcoinjs-lib");
+  ECPair: import("ecpair").ECPairAPI;
+  BIP32: import("bip32").BIP32API;
+  bip39: typeof import("bip39");
+}> | null = null;
+
+async function getLibs() {
+  if (!initPromise) {
+    initPromise = (async () => {
+      const [bitcoin, ecpairMod, bip32Mod, bip39, ecc] = await Promise.all([
+        import("bitcoinjs-lib"),
+        import("ecpair"),
+        import("bip32"),
+        import("bip39"),
+        import("@bitcoinerlab/secp256k1"),
+      ]);
+      const eccLib = (ecc as { default?: unknown }).default ?? ecc;
+      bitcoin.initEccLib(eccLib as never);
+      const ECPair = ecpairMod.ECPairFactory(eccLib as never);
+      const BIP32 = bip32Mod.BIP32Factory(eccLib as never);
+      return { bitcoin, ECPair, BIP32, bip39 };
+    })();
+  }
+  return initPromise;
+}
+
+export interface AccountKey {
+  index: number; // derivation index, or -1 for imported WIFs
+  label: string;
+  address: string;
+  // Returns a signer for PSBT signing. Returns the private key bytes + pub.
+  getSigner: () => Promise<Signer>;
+}
+
+export interface Signer {
+  publicKey: Uint8Array;
+  sign: (hash: Uint8Array) => Uint8Array;
+}
+
+export async function generateMnemonic(strength: 128 | 256 = 128): Promise<string> {
+  const { bip39 } = await getLibs();
+  return bip39.generateMnemonic(strength);
+}
+
+export async function validateMnemonic(mnemonic: string): Promise<boolean> {
+  const { bip39 } = await getLibs();
+  return bip39.validateMnemonic(mnemonic.trim());
+}
+
+function p2pkhAddress(
+  bitcoin: typeof import("bitcoinjs-lib"),
+  pubkey: Uint8Array,
+): string {
+  const { address } = bitcoin.payments.p2pkh({
+    pubkey: Buffer.from(pubkey),
+    network: TXC_NETWORK,
+  });
+  if (!address) throw new Error("Failed to derive address");
+  return address;
+}
+
+export async function deriveAccount(
+  mnemonic: string,
+  index: number,
+  label?: string,
+): Promise<AccountKey> {
+  const { bitcoin, BIP32, bip39 } = await getLibs();
+  const seed = await bip39.mnemonicToSeed(mnemonic);
+  const root = BIP32.fromSeed(seed, TXC_NETWORK);
+  const child = root.derivePath(`${TXC_DERIVATION_BASE}/${index}`);
+  if (!child.privateKey) throw new Error("No private key derived");
+  const pubkey = child.publicKey;
+  const address = p2pkhAddress(bitcoin, pubkey);
+  return {
+    index,
+    label: label ?? `Account ${index + 1}`,
+    address,
+    getSigner: async () => ({
+      publicKey: pubkey,
+      sign: (hash) => child.sign(hash),
+    }),
+  };
+}
+
+export async function importWif(
+  wif: string,
+  label?: string,
+): Promise<AccountKey> {
+  const { bitcoin, ECPair } = await getLibs();
+  const pair = ECPair.fromWIF(wif.trim(), TXC_NETWORK);
+  const pubkey = pair.publicKey;
+  const address = p2pkhAddress(bitcoin, pubkey);
+  return {
+    index: -1,
+    label: label ?? `Imported ${address.slice(0, 6)}…`,
+    address,
+    getSigner: async () => ({
+      publicKey: pubkey,
+      sign: (hash) => pair.sign(hash),
+    }),
+  };
+}
+
+export async function validateTxcAddress(addr: string): Promise<boolean> {
+  const { bitcoin } = await getLibs();
+  try {
+    bitcoin.address.toOutputScript(addr.trim(), TXC_NETWORK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Build, sign, and broadcast a P2PKH spend.
+export async function buildAndSign(args: {
+  account: AccountKey;
+  utxos: { txid: string; vout: number; value: number }[];
+  toAddress: string;
+  amountSats: number;
+  feeRate: number; // sat/vB
+}): Promise<{ hex: string; feeSats: number }> {
+  const { bitcoin } = await getLibs();
+  const { account, utxos, toAddress, amountSats, feeRate } = args;
+  const signer = await account.getSigner();
+
+  // Fetch prev tx hex for each input (legacy P2PKH needs nonWitnessUtxo).
+  const prevHexes = await Promise.all(
+    utxos.map(async (u) => {
+      const res = await fetch(
+        `https://mempool.texitcoin.org/api/tx/${u.txid}/hex`,
+      );
+      if (!res.ok) throw new Error(`Failed to fetch prev tx ${u.txid}`);
+      return res.text();
+    }),
+  );
+
+  const psbt = new bitcoin.Psbt({ network: TXC_NETWORK });
+  utxos.forEach((u, i) => {
+    psbt.addInput({
+      hash: u.txid,
+      index: u.vout,
+      nonWitnessUtxo: Buffer.from(prevHexes[i], "hex"),
+    });
+  });
+
+  // Rough size estimate: 10 + 148*in + 34*out
+  const numOutputs = 2; // assume change for fee estimation
+  const estVBytes = 10 + 148 * utxos.length + 34 * numOutputs;
+  const fee = Math.max(estVBytes * feeRate, 250);
+
+  const totalIn = utxos.reduce((s, u) => s + u.value, 0);
+  const change = totalIn - amountSats - fee;
+  if (change < 0) throw new Error("Insufficient funds for amount + fee");
+
+  psbt.addOutput({ address: toAddress, value: BigInt(amountSats) });
+  if (change >= 10_000) {
+    psbt.addOutput({ address: account.address, value: BigInt(change) });
+  }
+  // If change is dust, it goes to miners as additional fee.
+
+  const ecSigner = {
+    publicKey: Buffer.from(signer.publicKey),
+    sign: (hash: Buffer) => Buffer.from(signer.sign(new Uint8Array(hash))),
+  };
+  for (let i = 0; i < utxos.length; i++) {
+    psbt.signInput(i, ecSigner as never);
+  }
+  psbt.finalizeAllInputs();
+  const tx = psbt.extractTransaction();
+  return { hex: tx.toHex(), feeSats: fee };
+}
