@@ -269,7 +269,7 @@ function CreateOrImportScreen({
 }: {
   mode: "create" | "import";
   switchMode: (m: "create" | "import") => void;
-  onCreated: (v: VaultPayload, pass: string) => void;
+  onCreated: (v: VaultPayload) => void;
 }) {
   const [mnemonic, setMnemonic] = useState("");
   const [importValue, setImportValue] = useState("");
@@ -288,7 +288,7 @@ function CreateOrImportScreen({
   }, [mode, mnemonic]);
 
   const save = async () => {
-    if (pass1.length < 8) return toast.error("Passphrase must be at least 8 characters");
+    if (pass1.length < 12) return toast.error("Passphrase must be at least 12 characters");
     if (pass1 !== pass2) return toast.error("Passphrases don't match");
 
     setBusy(true);
@@ -308,7 +308,6 @@ function CreateOrImportScreen({
       } else {
         const v = importValue.trim();
         if (!v) return toast.error("Paste a seed phrase or WIF");
-        // Detect: 12/24 words = mnemonic, otherwise WIF
         if (v.split(/\s+/).length >= 12) {
           const ok = await validateMnemonic(v);
           if (!ok) {
@@ -318,11 +317,10 @@ function CreateOrImportScreen({
           }
           payload.mnemonic = v;
         } else {
-          // try WIF
           try {
             const acct = await importWif(v);
             payload.imported = [{ wif: v, label: acct.label }];
-          } catch (e) {
+          } catch {
             toast.error("Invalid WIF private key");
             setBusy(false);
             return;
@@ -332,7 +330,12 @@ function CreateOrImportScreen({
 
       const blob = await encryptJson(payload, pass1);
       saveVault(blob);
-      onCreated(payload, pass1);
+      onCreated(payload);
+      // Scrub sensitive locals from this component.
+      setMnemonic("");
+      setImportValue("");
+      setPass1("");
+      setPass2("");
     } catch (e) {
       console.error(e);
       toast.error("Failed to create wallet");
@@ -340,6 +343,7 @@ function CreateOrImportScreen({
       setBusy(false);
     }
   };
+
 
   return (
     <Card className="mx-auto max-w-xl">
