@@ -1,6 +1,8 @@
 // Wallet primitives: HD derivation, WIF import, address generation.
 // Lazy-loads bitcoinjs-lib + tiny-secp256k1 (wasm) so SSR never touches them.
 import { sha256 } from "@noble/hashes/sha256";
+import { sha512 } from "@noble/hashes/sha512";
+import { pbkdf2 } from "@noble/hashes/pbkdf2";
 
 import { BIP39_ENGLISH_WORDLIST } from "./bip39-wordlist";
 import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
@@ -11,12 +13,10 @@ type BufferCtor = typeof import("buffer").Buffer;
 let Buffer: BufferCtor;
 
 let bufferPromise: Promise<BufferCtor> | null = null;
-let bip39Promise: Promise<typeof import("bip39")> | null = null;
 let walletLibsPromise: Promise<{
   bitcoin: typeof import("bitcoinjs-lib");
   ECPair: import("ecpair").ECPairAPI;
   BIP32: import("bip32").BIP32API;
-  bip39: typeof import("bip39");
 }> | null = null;
 
 async function ensureBuffer() {
@@ -32,22 +32,10 @@ async function ensureBuffer() {
   return bufferPromise;
 }
 
-async function getBip39() {
-  if (!bip39Promise) {
-    bip39Promise = (async () => {
-      // bip39 references `Buffer` at module-eval time, so install the browser
-      // polyfill before importing it.
-      await ensureBuffer();
-      return import("bip39");
-    })();
-  }
-  return bip39Promise;
-}
-
 async function getLibs() {
   if (!walletLibsPromise) {
     walletLibsPromise = (async () => {
-      const bip39 = await getBip39();
+      await ensureBuffer();
 
       // Now safe to load the signing/address libraries in parallel.
       const [bitcoin, ecpairMod, bip32Mod, ecc] = await Promise.all([
@@ -60,7 +48,7 @@ async function getLibs() {
       bitcoin.initEccLib(eccLib as never);
       const ECPair = ecpairMod.ECPairFactory(eccLib as never);
       const BIP32 = bip32Mod.BIP32Factory(eccLib as never);
-      return { bitcoin, ECPair, BIP32, bip39 };
+      return { bitcoin, ECPair, BIP32 };
     })();
   }
   return walletLibsPromise;
@@ -73,7 +61,7 @@ function randomEntropy(size: number) {
   }
   const bytes = new Uint8Array(size);
   crypto.getRandomValues(bytes);
-  return Buffer.from(bytes);
+  return bytes;
 }
 
 function bytesToBinary(bytes: Uint8Array) {
@@ -110,13 +98,35 @@ export interface Signer {
 }
 
 export async function generateMnemonic(strength: 128 | 256 = 128): Promise<string> {
-  await ensureBuffer();
   return entropyToMnemonic(randomEntropy(strength / 8));
 }
 
 export async function validateMnemonic(mnemonic: string): Promise<boolean> {
-  const bip39 = await getBip39();
-  return bip39.validateMnemonic(mnemonic.trim());
+  const words = mnemonic.trim().toLowerCase().split(/\s+/);
+  if (![12, 15, 18, 21, 24].includes(words.length)) return false;
+  const bits = words.map((word) => {
+    const index = BIP39_ENGLISH_WORDLIST.indexOf(word);
+    return index < 0 ? null : index.toString(2).padStart(11, "0");
+  });
+  if (bits.some((bit) => bit === null)) return false;
+
+  const joined = bits.join("");
+  const checksumLength = words.length / 3;
+  const entropyLength = joined.length - checksumLength;
+  const entropyBits = joined.slice(0, entropyLength);
+  const checksumBits = joined.slice(entropyLength);
+  const entropy = new Uint8Array(entropyLength / 8);
+  for (let i = 0; i < entropy.length; i += 1) {
+    entropy[i] = Number.parseInt(entropyBits.slice(i * 8, i * 8 + 8), 2);
+  }
+  return bytesToBinary(sha256(entropy)).slice(0, checksumLength) === checksumBits;
+}
+
+function mnemonicToSeed(mnemonic: string, passphrase = "") {
+  const encoder = new TextEncoder();
+  const password = encoder.encode(mnemonic.normalize("NFKD"));
+  const salt = encoder.encode(`mnemonic${passphrase}`.normalize("NFKD"));
+  return pbkdf2(sha512, password, salt, { c: 2048, dkLen: 64 });
 }
 
 function p2pkhAddress(
@@ -136,8 +146,8 @@ export async function deriveAccount(
   index: number,
   label?: string,
 ): Promise<AccountKey> {
-  const { bitcoin, BIP32, bip39 } = await getLibs();
-  const seed = await bip39.mnemonicToSeed(mnemonic);
+  const { bitcoin, BIP32 } = await getLibs();
+  const seed = mnemonicToSeed(mnemonic);
   const root = BIP32.fromSeed(seed, TXC_NETWORK);
   const child = root.derivePath(`${TXC_DERIVATION_BASE}/${index}`);
   if (!child.privateKey) throw new Error("No private key derived");
