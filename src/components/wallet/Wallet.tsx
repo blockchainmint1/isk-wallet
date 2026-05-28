@@ -840,11 +840,13 @@ function SendPanel({
               type="button"
               variant="outline"
               onClick={() => {
-                // max = balance - rough fee
-                const estFee = (10 + 148 * 1 + 34) * feeRate;
+                // Spend ALL confirmed UTXOs, so fee covers all inputs + 1 output.
+                const numInputs = Math.max(1, confirmedUtxos.length);
+                const estFee = (10 + 148 * numInputs + 34) * feeRate;
                 const max = Math.max(0, balance - estFee);
                 setAmount(satsToTxc(max));
               }}
+              disabled={confirmedUtxos.length === 0}
             >
               Max
             </Button>
