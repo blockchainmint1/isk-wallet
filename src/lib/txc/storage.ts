@@ -3,13 +3,17 @@ import type { EncryptedBlob } from "./crypto";
 const KEY = "txc-wallet-vault-v1";
 
 export interface VaultPayload {
-  // Either a BIP39 mnemonic OR a list of imported WIFs (or both).
+  // Primary HD seed.
   mnemonic?: string;
+  // Additional HD seeds (each independently derives its own accounts).
+  extraSeeds?: { mnemonic: string; label?: string; derivedCount: number }[];
+  // Imported single-key WIFs.
   imported?: { wif: string; label?: string }[];
-  // Number of derived receive addresses to show by default.
+  // Number of derived receive addresses on the PRIMARY mnemonic.
   derivedCount: number;
   createdAt: number;
 }
+
 
 export function loadVault(): EncryptedBlob | null {
   if (typeof window === "undefined") return null;
