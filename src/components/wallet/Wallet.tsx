@@ -428,7 +428,7 @@ function CreateOrImportScreen({
 
         <div className="grid grid-cols-2 gap-3 border-t border-border pt-4">
           <div>
-            <Label htmlFor="p1">Passphrase (min 8 chars)</Label>
+            <Label htmlFor="p1">Passphrase (min 12 chars)</Label>
             <Input id="p1" type="password" value={pass1} onChange={(e) => setPass1(e.target.value)} />
           </div>
           <div>
