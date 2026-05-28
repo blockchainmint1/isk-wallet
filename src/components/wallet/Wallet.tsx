@@ -682,6 +682,7 @@ function SendPanel({
   const [feeRate, setFeeRate] = useState(TXC_DEFAULT_FEE_RATE);
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [confirmedUtxos, setConfirmedUtxos] = useState<Utxo[]>([]);
 
   useEffect(() => {
     esplora.feeRates().then((r) => {
@@ -689,6 +690,20 @@ function SendPanel({
       setFeeRate(f);
     });
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    esplora
+      .addressUtxos(account.address)
+      .then((utxos) => {
+        if (cancelled) return;
+        setConfirmedUtxos(utxos.filter((u) => u.status.confirmed));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [account.address]);
 
   const send = async () => {
     setBusy(true);
@@ -723,13 +738,24 @@ function SendPanel({
       confirmed.sort((a, b) => b.value - a.value);
       const selected: typeof confirmed = [];
       let total = 0;
-      // overestimate fee for selection: assume 2 outputs
       const target = amountSats;
+      let satisfied = false;
       for (const u of confirmed) {
         selected.push(u);
         total += u.value;
         const estFee = (10 + 148 * selected.length + 68) * feeRate;
-        if (total >= target + estFee) break;
+        if (total >= target + estFee) {
+          satisfied = true;
+          break;
+        }
+      }
+      if (!satisfied) {
+        const estFee = (10 + 148 * selected.length + 68) * feeRate;
+        const shortBy = target + estFee - total;
+        toast.error(
+          `Insufficient funds after fees — short by ~${satsToTxc(shortBy)} TXC. Try a lower amount or fee rate.`,
+        );
+        return;
       }
       const { hex, feeSats } = await buildAndSign({
         account,
@@ -765,6 +791,7 @@ function SendPanel({
       setBusy(false);
     }
   };
+
 
   return (
     <Card>
