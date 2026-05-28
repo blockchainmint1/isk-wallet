@@ -235,8 +235,9 @@ function UnlockScreen({
             autoFocus
           />
         </div>
-        <Button className="w-full" disabled={busy || !pass} onClick={unlock}>
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Unlock
+        <Button className="w-full" disabled={busy || !pass || lockMs > 0} onClick={unlock}>
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {lockMs > 0 ? `Locked — ${Math.ceil(lockMs / 1000)}s` : "Unlock"}
         </Button>
         <div className="flex items-center justify-between pt-2 text-sm">
           <button className="text-muted-foreground hover:text-foreground" onClick={onCreate}>
