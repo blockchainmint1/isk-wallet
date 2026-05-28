@@ -3,67 +3,31 @@
 import { sha256 } from "@noble/hashes/sha256";
 import { sha512 } from "@noble/hashes/sha512";
 import { pbkdf2 } from "@noble/hashes/pbkdf2";
+import * as wif from "wif";
 
 import { BIP39_ENGLISH_WORDLIST } from "./bip39-wordlist";
 import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
 
 const BIP39_WORDS: readonly string[] = BIP39_ENGLISH_WORDLIST;
 
-// Buffer is loaded lazily (client-only) alongside the crypto libs so SSR never
-// touches "buffer" or "node:buffer" (both blow up in the worker bundle).
-type BufferCtor = typeof import("buffer").Buffer;
-let Buffer: BufferCtor;
-
-let bufferPromise: Promise<BufferCtor> | null = null;
 let walletLibsPromise: Promise<{
   bitcoin: typeof import("bitcoinjs-lib");
-  ECPair: import("ecpair").ECPairAPI;
   BIP32: import("bip32").BIP32API;
+  ecc: typeof import("@bitcoinerlab/secp256k1");
 }> | null = null;
-
-async function ensureBuffer() {
-  if (!bufferPromise) {
-    bufferPromise = (async () => {
-      const bufferMod = await import("buffer/");
-      const mod = bufferMod as unknown as {
-        Buffer?: BufferCtor;
-        default?: { Buffer?: BufferCtor } | BufferCtor;
-      };
-      const defaultExport = mod.default;
-      const resolvedBuffer =
-        mod.Buffer ??
-        (typeof defaultExport === "function"
-          ? defaultExport
-          : defaultExport?.Buffer);
-      if (!resolvedBuffer?.from) {
-        throw new Error("Browser Buffer polyfill failed to load");
-      }
-      Buffer = resolvedBuffer;
-      const g = globalThis as { Buffer?: unknown };
-      if (!g.Buffer) g.Buffer = Buffer;
-      return Buffer;
-    })();
-  }
-  return bufferPromise;
-}
 
 async function getLibs() {
   if (!walletLibsPromise) {
     walletLibsPromise = (async () => {
-      await ensureBuffer();
-
-      // Now safe to load the signing/address libraries in parallel.
-      const [bitcoin, ecpairMod, bip32Mod, ecc] = await Promise.all([
+      const [bitcoin, bip32Mod, ecc] = await Promise.all([
         import("bitcoinjs-lib"),
-        import("ecpair"),
         import("bip32"),
         import("@bitcoinerlab/secp256k1"),
       ]);
       const eccLib = (ecc as { default?: unknown }).default ?? ecc;
       bitcoin.initEccLib(eccLib as never);
-      const ECPair = ecpairMod.ECPairFactory(eccLib as never);
       const BIP32 = bip32Mod.BIP32Factory(eccLib as never);
-      return { bitcoin, ECPair, BIP32 };
+      return { bitcoin, BIP32, ecc: eccLib as typeof import("@bitcoinerlab/secp256k1") };
     })();
   }
   return walletLibsPromise;
