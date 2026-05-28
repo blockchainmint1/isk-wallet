@@ -176,13 +176,24 @@ function UnlockScreen({
   onUnlocked,
   onCreate,
 }: {
-  onUnlocked: (v: VaultPayload, pass: string) => void;
+  onUnlocked: (v: VaultPayload) => void;
   onCreate: () => void;
 }) {
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
+  const [lockMs, setLockMs] = useState(() => remainingLockMs());
+
+  useEffect(() => {
+    if (lockMs <= 0) return;
+    const i = setInterval(() => setLockMs(remainingLockMs()), 250);
+    return () => clearInterval(i);
+  }, [lockMs]);
 
   const unlock = async () => {
+    if (remainingLockMs() > 0) {
+      toast.error(`Too many attempts — wait ${Math.ceil(remainingLockMs() / 1000)}s`);
+      return;
+    }
     const blob = loadVault();
     if (!blob) {
       toast.error("No wallet found");
@@ -191,13 +202,20 @@ function UnlockScreen({
     setBusy(true);
     try {
       const payload = await decryptJson<VaultPayload>(blob, pass);
-      onUnlocked(payload, pass);
+      recordSuccess();
+      onUnlocked(payload);
+      // Scrub local references.
+      setPass("");
+      (payload as { mnemonic?: string }).mnemonic = undefined;
     } catch {
+      const { lockedUntil } = recordFailure();
+      setLockMs(Math.max(0, lockedUntil - Date.now()));
       toast.error("Wrong passphrase");
     } finally {
       setBusy(false);
     }
   };
+
 
   return (
     <Card className="mx-auto max-w-md">
