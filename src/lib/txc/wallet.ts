@@ -136,12 +136,13 @@ function p2pkhAddress(
   pubkey: Uint8Array,
 ): string {
   const { address } = bitcoin.payments.p2pkh({
-    pubkey: Buffer.from(pubkey),
+    pubkey,
     network: TXC_NETWORK,
   });
   if (!address) throw new Error("Failed to derive address");
   return address;
 }
+
 
 export async function deriveAccount(
   mnemonic: string,
