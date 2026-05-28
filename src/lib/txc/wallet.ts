@@ -25,7 +25,19 @@ async function ensureBuffer() {
   if (!bufferPromise) {
     bufferPromise = (async () => {
       const bufferMod = await import("buffer/");
-      Buffer = (bufferMod as unknown as { Buffer: BufferCtor }).Buffer;
+      const mod = bufferMod as unknown as {
+        Buffer?: BufferCtor;
+        default?: { Buffer?: BufferCtor } | BufferCtor;
+      };
+      const defaultExport = mod.default;
+      Buffer =
+        mod.Buffer ??
+        (typeof defaultExport === "function"
+          ? defaultExport
+          : defaultExport?.Buffer);
+      if (!Buffer?.from) {
+        throw new Error("Browser Buffer polyfill failed to load");
+      }
       const g = globalThis as { Buffer?: unknown };
       if (!g.Buffer) g.Buffer = Buffer;
       return Buffer;
