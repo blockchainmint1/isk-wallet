@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink } from "lucide-react";
+import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown } from "lucide-react";
 import {
   encryptJson,
   decryptJson,
@@ -29,6 +29,8 @@ import {
   importWif,
   validateTxcAddress,
   buildAndSign,
+  signMessage,
+  verifyMessage,
   type AccountKey,
 } from "@/lib/txc/wallet";
 import { esplora, addressBalanceSats, type Tx, type Utxo } from "@/lib/txc/esplora";
@@ -40,7 +42,8 @@ import {
   TXC_EXPLORER_TX,
 } from "@/lib/txc/network";
 import { copySensitive } from "@/lib/txc/clipboard";
-import { remainingLockMs, recordFailure, recordSuccess } from "@/lib/txc/throttle";
+import { recordFailure, recordSuccess, remainingLockMs } from "@/lib/txc/throttle";
+
 
 type Stage = "boot" | "unlock" | "create" | "import" | "wallet";
 
