@@ -61,6 +61,12 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
       list.push(await deriveAccount(vault.mnemonic, i));
     }
   }
+  for (const s of vault.extraSeeds ?? []) {
+    for (let i = 0; i < Math.max(1, s.derivedCount); i++) {
+      const acct = await deriveAccount(s.mnemonic, i);
+      list.push({ ...acct, label: s.label ? `${s.label} #${i + 1}` : acct.label });
+    }
+  }
   for (const imp of vault.imported ?? []) {
     try {
       list.push(await importWif(imp.wif, imp.label));
@@ -70,6 +76,7 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
   }
   return list;
 }
+
 
 export function Wallet() {
   const [stage, setStage] = useState<Stage>("boot");
