@@ -22,6 +22,6 @@ export const TXC_DEFAULT_FEE_RATE = 5; // sat/vB, padded above the 1 sat/vB the 
 
 export const TXC_API_BASE = "https://mempool.texitcoin.org/api";
 export const TXC_EXPLORER_TX = (txid: string) =>
-  `https://explorer.texitcoin.org/tx/${txid}`;
+  `https://mempool.texitcoin.org/tx/${txid}`;
 export const TXC_EXPLORER_ADDR = (addr: string) =>
-  `https://explorer.texitcoin.org/address/${addr}`;
+  `https://mempool.texitcoin.org/address/${addr}`;
