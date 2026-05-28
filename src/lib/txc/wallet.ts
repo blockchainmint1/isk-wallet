@@ -7,6 +7,8 @@ import { pbkdf2 } from "@noble/hashes/pbkdf2";
 import { BIP39_ENGLISH_WORDLIST } from "./bip39-wordlist";
 import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
 
+const BIP39_WORDS: readonly string[] = BIP39_ENGLISH_WORDLIST;
+
 // Buffer is loaded lazily (client-only) alongside the crypto libs so SSR never
 // touches "buffer" or "node:buffer" (both blow up in the worker bundle).
 type BufferCtor = typeof import("buffer").Buffer;
@@ -74,7 +76,7 @@ function entropyToMnemonic(entropy: Uint8Array) {
   const checksumBits = bytesToBinary(sha256(entropy)).slice(0, checksumLength);
   const bits = entropyBits + checksumBits;
   const words = bits.match(/.{1,11}/g)?.map((chunk) => {
-    return BIP39_ENGLISH_WORDLIST[Number.parseInt(chunk, 2)];
+    return BIP39_WORDS[Number.parseInt(chunk, 2)];
   });
 
   if (!words || words.some((word) => !word)) {
@@ -105,7 +107,7 @@ export async function validateMnemonic(mnemonic: string): Promise<boolean> {
   const words = mnemonic.trim().toLowerCase().split(/\s+/);
   if (![12, 15, 18, 21, 24].includes(words.length)) return false;
   const bits = words.map((word) => {
-    const index = BIP39_ENGLISH_WORDLIST.indexOf(word);
+    const index = BIP39_WORDS.indexOf(word);
     return index < 0 ? null : index.toString(2).padStart(11, "0");
   });
   if (bits.some((bit) => bit === null)) return false;
