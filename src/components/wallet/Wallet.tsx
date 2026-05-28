@@ -650,8 +650,8 @@ function ReceivePanel({ address }: { address: string }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              navigator.clipboard.writeText(address);
+            onClick={async () => {
+              await copySensitive(address, 60_000);
               toast.success("Address copied");
             }}
           >
