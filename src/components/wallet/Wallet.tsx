@@ -603,7 +603,7 @@ function ReceivePanel({ address }: { address: string }) {
           </Button>
           <Button variant="outline" size="sm" asChild>
             <a href={TXC_EXPLORER_ADDR(address)} target="_blank" rel="noreferrer">
-              <ExternalLink className="mr-1 h-4 w-4" /> Explorer
+              <ExternalLink className="mr-1 h-4 w-4" /> Mempool
             </a>
           </Button>
         </div>
