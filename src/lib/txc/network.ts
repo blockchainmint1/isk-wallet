@@ -1,0 +1,27 @@
+// TEXITcoin network parameters (Litecoin-fork, Scrypt PoW).
+// Confirmed: P2PKH 0x42 (T...), SLIP-44 696969, message prefix.
+// Derived/assumed: WIF 0xC2, P2SH 0x32, BIP32 = Bitcoin defaults.
+// All chain calls hit the Esplora-compatible API at mempool.texitcoin.org.
+export const TXC_NETWORK = {
+  messagePrefix: "Texitcoin Signed Message:\n",
+  bech32: "txc", // not in active on-chain use; legacy P2PKH only in v1
+  bip32: {
+    public: 0x0488b21e,
+    private: 0x0488ade4,
+  },
+  pubKeyHash: 0x42,
+  scriptHash: 0x32,
+  wif: 0xc2,
+} as const;
+
+export const TXC_COIN_TYPE = 696969;
+export const TXC_DERIVATION_BASE = `m/44'/${TXC_COIN_TYPE}'/0'/0`;
+export const TXC_DECIMALS = 8;
+export const TXC_DUST_SATS = 10_000;
+export const TXC_DEFAULT_FEE_RATE = 5; // sat/vB, padded above the 1 sat/vB the explorer suggests
+
+export const TXC_API_BASE = "https://mempool.texitcoin.org/api";
+export const TXC_EXPLORER_TX = (txid: string) =>
+  `https://explorer.texitcoin.org/tx/${txid}`;
+export const TXC_EXPLORER_ADDR = (addr: string) =>
+  `https://explorer.texitcoin.org/address/${addr}`;
