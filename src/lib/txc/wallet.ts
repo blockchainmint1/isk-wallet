@@ -70,6 +70,17 @@ function bytesToBinary(bytes: Uint8Array) {
   return Array.from(bytes, (byte) => byte.toString(2).padStart(8, "0")).join("");
 }
 
+function hexToBytes(hex: string): Uint8Array {
+  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
+  if (clean.length % 2 !== 0) throw new Error("Invalid hex length");
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+
 function entropyToMnemonic(entropy: Uint8Array) {
   const entropyBits = bytesToBinary(entropy);
   const checksumLength = entropy.length / 4;
