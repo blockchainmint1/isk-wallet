@@ -399,26 +399,43 @@ function WalletScreen({
     let cancelled = false;
     (async () => {
       const list: AccountKey[] = [];
+      const errors: string[] = [];
       if (vault.mnemonic) {
         for (let i = 0; i < Math.max(1, vault.derivedCount); i++) {
-          list.push(await deriveAccount(vault.mnemonic, i));
+          try {
+            list.push(await deriveAccount(vault.mnemonic, i));
+          } catch (e) {
+            console.error(`Failed to derive account ${i}:`, e);
+            errors.push(`Account ${i + 1}: ${(e as Error).message}`);
+          }
         }
       }
       for (const imp of vault.imported ?? []) {
-        list.push(await importWif(imp.wif, imp.label));
+        try {
+          list.push(await importWif(imp.wif, imp.label));
+        } catch (e) {
+          console.error(`Failed to import ${imp.label}:`, e);
+          errors.push(`${imp.label}: ${(e as Error).message}`);
+        }
       }
       if (!cancelled) {
         setAccounts(list);
         setActiveIdx((idx) => Math.min(idx, Math.max(0, list.length - 1)));
+        if (errors.length && list.length === 0) {
+          toast.error(`Failed to load accounts: ${errors[0]}`);
+        } else if (errors.length) {
+          toast.warning(`Some accounts failed to load: ${errors[0]}`);
+        }
       }
     })().catch((e) => {
       console.error(e);
-      toast.error("Failed to load accounts");
+      toast.error(`Failed to load accounts: ${(e as Error).message}`);
     });
     return () => {
       cancelled = true;
     };
   }, [vault]);
+
 
   const addDerived = async () => {
     if (!vault.mnemonic) return;
