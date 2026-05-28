@@ -3,7 +3,7 @@
 import { sha256 } from "@noble/hashes/sha256";
 import { sha512 } from "@noble/hashes/sha512";
 import { pbkdf2 } from "@noble/hashes/pbkdf2";
-import * as wif from "wif";
+import * as wifCodec from "wif";
 
 import { BIP39_ENGLISH_WORDLIST } from "./bip39-wordlist";
 import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
@@ -129,6 +129,16 @@ function p2pkhAddress(
   });
   if (!address) throw new Error("Failed to derive address");
   return address;
+}
+
+function wifDecode(value: string) {
+  const codec = wifCodec as unknown as {
+    decode?: typeof import("wif").decode;
+    default?: { decode?: typeof import("wif").decode };
+  };
+  const decode = codec.decode ?? codec.default?.decode;
+  if (!decode) throw new Error("WIF decoder failed to load");
+  return decode(value);
 }
 
 
