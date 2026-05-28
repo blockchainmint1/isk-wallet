@@ -382,9 +382,9 @@ function CreateOrImportScreen({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    navigator.clipboard.writeText(mnemonic);
-                    toast.success("Seed copied");
+                  onClick={async () => {
+                    await copySensitive(mnemonic, 30_000);
+                    toast.success("Seed copied — clipboard clears in 30s");
                   }}
                   disabled={!mnemonic}
                 >
