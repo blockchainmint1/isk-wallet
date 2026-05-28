@@ -197,16 +197,16 @@ export async function validateTxcAddress(addr: string): Promise<boolean> {
   }
 }
 
-// Build, sign, and broadcast a P2PKH spend.
+// Build, sign, and broadcast a P2PKH spend (1+ recipients).
 export async function buildAndSign(args: {
   account: AccountKey;
   utxos: { txid: string; vout: number; value: number }[];
-  toAddress: string;
-  amountSats: number;
+  outputs: { address: string; amountSats: number }[];
   feeRate: number; // sat/vB
 }): Promise<{ hex: string; feeSats: number }> {
   const { bitcoin } = await getLibs();
-  const { account, utxos, toAddress, amountSats, feeRate } = args;
+  const { account, utxos, outputs, feeRate } = args;
+  if (outputs.length === 0) throw new Error("No outputs");
   const signer = await account.getSigner();
 
   // Fetch prev tx hex for each input (legacy P2PKH needs nonWitnessUtxo).
@@ -224,16 +224,19 @@ export async function buildAndSign(args: {
     });
   });
 
-  // Rough size estimate: 10 + 148*in + 34*out
-  const numOutputs = 2; // assume change for fee estimation
+  // Rough size estimate: 10 + 148*in + 34*(outs + 1 change)
+  const numOutputs = outputs.length + 1; // assume change
   const estVBytes = 10 + 148 * utxos.length + 34 * numOutputs;
   const fee = Math.max(estVBytes * feeRate, 250);
 
+  const sendTotal = outputs.reduce((s, o) => s + o.amountSats, 0);
   const totalIn = utxos.reduce((s, u) => s + u.value, 0);
-  const change = totalIn - amountSats - fee;
+  const change = totalIn - sendTotal - fee;
   if (change < 0) throw new Error("Insufficient funds for amount + fee");
 
-  psbt.addOutput({ address: toAddress, value: BigInt(amountSats) });
+  for (const o of outputs) {
+    psbt.addOutput({ address: o.address, value: BigInt(o.amountSats) });
+  }
   if (change >= 10_000) {
     psbt.addOutput({ address: account.address, value: BigInt(change) });
   }
@@ -251,3 +254,101 @@ export async function buildAndSign(args: {
   const tx = psbt.extractTransaction();
   return { hex: tx.toHex(), feeSats: fee };
 }
+
+/* ───── BIP137-style sign/verify message (Bitcoin/Litecoin compatible) ───── */
+
+function varintEncode(n: number): Uint8Array {
+  if (n < 0xfd) return new Uint8Array([n]);
+  if (n <= 0xffff) {
+    const b = new Uint8Array(3);
+    b[0] = 0xfd; b[1] = n & 0xff; b[2] = (n >> 8) & 0xff;
+    return b;
+  }
+  if (n <= 0xffffffff) {
+    const b = new Uint8Array(5);
+    b[0] = 0xfe;
+    new DataView(b.buffer).setUint32(1, n, true);
+    return b;
+  }
+  throw new Error("varint too large");
+}
+
+function concatBytes(...arrs: Uint8Array[]): Uint8Array {
+  const len = arrs.reduce((s, a) => s + a.length, 0);
+  const out = new Uint8Array(len);
+  let off = 0;
+  for (const a of arrs) { out.set(a, off); off += a.length; }
+  return out;
+}
+
+function magicHash(message: string): Uint8Array {
+  const enc = new TextEncoder();
+  const prefix = enc.encode(TXC_NETWORK.messagePrefix);
+  const msg = enc.encode(message);
+  const buf = concatBytes(
+    varintEncode(prefix.length),
+    prefix,
+    varintEncode(msg.length),
+    msg,
+  );
+  return sha256(sha256(buf));
+}
+
+function bytesToBase64(b: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s);
+}
+function base64ToBytes(s: string): Uint8Array {
+  const bin = atob(s.trim());
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export async function signMessage(account: AccountKey, message: string): Promise<string> {
+  const { ecc } = await getLibs();
+  const signer = await account.getSigner();
+  // Need raw private key — pull it from the signer via a closure on derive/import.
+  const privKey = (signer as Signer & { privateKey?: Uint8Array }).privateKey;
+  if (!privKey) throw new Error("Account does not expose a private key for signing");
+  const hash = magicHash(message);
+  const { signature, recoveryId } = ecc.signRecoverable(hash, privKey);
+  // Compressed pubkey assumed (BIP32 + WIF default). Header = 27 + recId + 4.
+  const header = 27 + recoveryId + 4;
+  const out = new Uint8Array(65);
+  out[0] = header;
+  out.set(signature, 1);
+  return bytesToBase64(out);
+}
+
+export async function verifyMessage(
+  address: string,
+  message: string,
+  signatureB64: string,
+): Promise<boolean> {
+  const { bitcoin, ecc } = await getLibs();
+  let bytes: Uint8Array;
+  try { bytes = base64ToBytes(signatureB64); } catch { return false; }
+  if (bytes.length !== 65) return false;
+  const header = bytes[0];
+  if (header < 27 || header > 42) return false;
+  const compressed = ((header - 27) & 4) !== 0;
+  const recoveryId = (header - 27) & 3;
+  const sig = bytes.slice(1);
+  const hash = magicHash(message);
+  let pubkey: Uint8Array | null;
+  try {
+    pubkey = ecc.recover(hash, sig, recoveryId, compressed);
+  } catch {
+    return false;
+  }
+  if (!pubkey) return false;
+  try {
+    const derived = p2pkhAddress(bitcoin, pubkey);
+    return derived === address.trim();
+  } catch {
+    return false;
+  }
+}
+
