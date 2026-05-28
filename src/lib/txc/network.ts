@@ -11,7 +11,7 @@ export const TXC_NETWORK = {
   },
   pubKeyHash: 0x42,
   scriptHash: 0x32,
-  wif: 0xc1,
+  wif: 0xc2,
 } as const;
 
 export const TXC_COIN_TYPE = 696969;

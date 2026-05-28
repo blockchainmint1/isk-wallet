@@ -14,7 +14,6 @@ import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, Scan
 import {
   encryptJson,
   decryptJson,
-  type EncryptedBlob,
 } from "@/lib/txc/crypto";
 import {
   hasVault,
@@ -32,7 +31,7 @@ import {
   buildAndSign,
   type AccountKey,
 } from "@/lib/txc/wallet";
-import { esplora, addressBalanceSats, type Tx } from "@/lib/txc/esplora";
+import { esplora, addressBalanceSats, type Tx, type Utxo } from "@/lib/txc/esplora";
 import { satsToTxc, txcToSats, formatTxc } from "@/lib/txc/units";
 import {
   TXC_DEFAULT_FEE_RATE,
@@ -40,28 +39,76 @@ import {
   TXC_EXPLORER_ADDR,
   TXC_EXPLORER_TX,
 } from "@/lib/txc/network";
+import { copySensitive } from "@/lib/txc/clipboard";
+import { remainingLockMs, recordFailure, recordSuccess } from "@/lib/txc/throttle";
 
 type Stage = "boot" | "unlock" | "create" | "import" | "wallet";
 
+// In-memory derived wallet state — never contains mnemonic or passphrase.
+interface WalletSession {
+  accounts: AccountKey[];
+  hasMnemonic: boolean;
+  derivedCount: number;
+}
+
+async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
+  const list: AccountKey[] = [];
+  if (vault.mnemonic) {
+    for (let i = 0; i < Math.max(1, vault.derivedCount); i++) {
+      list.push(await deriveAccount(vault.mnemonic, i));
+    }
+  }
+  for (const imp of vault.imported ?? []) {
+    try {
+      list.push(await importWif(imp.wif, imp.label));
+    } catch (e) {
+      console.error(`Failed to import ${imp.label}:`, e);
+    }
+  }
+  return list;
+}
+
 export function Wallet() {
   const [stage, setStage] = useState<Stage>("boot");
-  const [vault, setVault] = useState<VaultPayload | null>(null);
-  const [passphrase, setPassphrase] = useState("");
+  const [session, setSession] = useState<WalletSession | null>(null);
 
   useEffect(() => {
     setStage(hasVault() ? "unlock" : "create");
   }, []);
 
-  const onUnlocked = (v: VaultPayload, pass: string) => {
-    setVault(v);
-    setPassphrase(pass);
+  const onUnlocked = async (v: VaultPayload) => {
+    const accounts = await deriveAllAccounts(v);
+    // Wipe v.mnemonic from our reference ASAP — it's not retained anywhere.
+    setSession({
+      accounts,
+      hasMnemonic: Boolean(v.mnemonic),
+      derivedCount: v.derivedCount ?? 1,
+    });
     setStage("wallet");
   };
 
   const lock = () => {
-    setVault(null);
-    setPassphrase("");
+    setSession(null);
     setStage("unlock");
+  };
+
+  // Re-prompt for passphrase, derive next account, persist, return updated session.
+  const addDerivedAccount = async (passphrase: string): Promise<void> => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, passphrase);
+    if (!v.mnemonic) throw new Error("No seed in this wallet");
+    const nextIdx = (v.derivedCount ?? 1);
+    const newAcct = await deriveAccount(v.mnemonic, nextIdx);
+    const updated: VaultPayload = { ...v, derivedCount: nextIdx + 1 };
+    const newBlob = await encryptJson(updated, passphrase);
+    saveVault(newBlob);
+    // Scrub the decrypted mnemonic from our local var.
+    (updated as { mnemonic?: string }).mnemonic = undefined;
+    (v as { mnemonic?: string }).mnemonic = undefined;
+    setSession((s) =>
+      s ? { ...s, accounts: [...s.accounts, newAcct], derivedCount: nextIdx + 1 } : s,
+    );
   };
 
   return (
@@ -104,18 +151,13 @@ export function Wallet() {
           <CreateOrImportScreen
             mode={stage}
             switchMode={(m) => setStage(m)}
-            onCreated={(v, p) => {
-              setVault(v);
-              setPassphrase(p);
-              setStage("wallet");
-            }}
+            onCreated={onUnlocked}
           />
         )}
-        {stage === "wallet" && vault && (
+        {stage === "wallet" && session && (
           <WalletScreen
-            vault={vault}
-            passphrase={passphrase}
-            onVaultChange={(v) => setVault(v)}
+            session={session}
+            onAddDerived={addDerivedAccount}
           />
         )}
       </main>
@@ -127,19 +169,31 @@ export function Wallet() {
   );
 }
 
+
 /* ───────────────────────── Unlock ───────────────────────── */
 
 function UnlockScreen({
   onUnlocked,
   onCreate,
 }: {
-  onUnlocked: (v: VaultPayload, pass: string) => void;
+  onUnlocked: (v: VaultPayload) => void;
   onCreate: () => void;
 }) {
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
+  const [lockMs, setLockMs] = useState(() => remainingLockMs());
+
+  useEffect(() => {
+    if (lockMs <= 0) return;
+    const i = setInterval(() => setLockMs(remainingLockMs()), 250);
+    return () => clearInterval(i);
+  }, [lockMs]);
 
   const unlock = async () => {
+    if (remainingLockMs() > 0) {
+      toast.error(`Too many attempts — wait ${Math.ceil(remainingLockMs() / 1000)}s`);
+      return;
+    }
     const blob = loadVault();
     if (!blob) {
       toast.error("No wallet found");
@@ -148,13 +202,20 @@ function UnlockScreen({
     setBusy(true);
     try {
       const payload = await decryptJson<VaultPayload>(blob, pass);
-      onUnlocked(payload, pass);
+      recordSuccess();
+      onUnlocked(payload);
+      // Scrub local references.
+      setPass("");
+      (payload as { mnemonic?: string }).mnemonic = undefined;
     } catch {
+      const { lockedUntil } = recordFailure();
+      setLockMs(Math.max(0, lockedUntil - Date.now()));
       toast.error("Wrong passphrase");
     } finally {
       setBusy(false);
     }
   };
+
 
   return (
     <Card className="mx-auto max-w-md">
@@ -174,8 +235,9 @@ function UnlockScreen({
             autoFocus
           />
         </div>
-        <Button className="w-full" disabled={busy || !pass} onClick={unlock}>
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Unlock
+        <Button className="w-full" disabled={busy || !pass || lockMs > 0} onClick={unlock}>
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {lockMs > 0 ? `Locked — ${Math.ceil(lockMs / 1000)}s` : "Unlock"}
         </Button>
         <div className="flex items-center justify-between pt-2 text-sm">
           <button className="text-muted-foreground hover:text-foreground" onClick={onCreate}>
@@ -207,7 +269,7 @@ function CreateOrImportScreen({
 }: {
   mode: "create" | "import";
   switchMode: (m: "create" | "import") => void;
-  onCreated: (v: VaultPayload, pass: string) => void;
+  onCreated: (v: VaultPayload) => void;
 }) {
   const [mnemonic, setMnemonic] = useState("");
   const [importValue, setImportValue] = useState("");
@@ -226,7 +288,7 @@ function CreateOrImportScreen({
   }, [mode, mnemonic]);
 
   const save = async () => {
-    if (pass1.length < 8) return toast.error("Passphrase must be at least 8 characters");
+    if (pass1.length < 12) return toast.error("Passphrase must be at least 12 characters");
     if (pass1 !== pass2) return toast.error("Passphrases don't match");
 
     setBusy(true);
@@ -246,7 +308,6 @@ function CreateOrImportScreen({
       } else {
         const v = importValue.trim();
         if (!v) return toast.error("Paste a seed phrase or WIF");
-        // Detect: 12/24 words = mnemonic, otherwise WIF
         if (v.split(/\s+/).length >= 12) {
           const ok = await validateMnemonic(v);
           if (!ok) {
@@ -256,11 +317,10 @@ function CreateOrImportScreen({
           }
           payload.mnemonic = v;
         } else {
-          // try WIF
           try {
             const acct = await importWif(v);
             payload.imported = [{ wif: v, label: acct.label }];
-          } catch (e) {
+          } catch {
             toast.error("Invalid WIF private key");
             setBusy(false);
             return;
@@ -270,7 +330,12 @@ function CreateOrImportScreen({
 
       const blob = await encryptJson(payload, pass1);
       saveVault(blob);
-      onCreated(payload, pass1);
+      onCreated(payload);
+      // Scrub sensitive locals from this component.
+      setMnemonic("");
+      setImportValue("");
+      setPass1("");
+      setPass2("");
     } catch (e) {
       console.error(e);
       toast.error("Failed to create wallet");
@@ -278,6 +343,7 @@ function CreateOrImportScreen({
       setBusy(false);
     }
   };
+
 
   return (
     <Card className="mx-auto max-w-xl">
@@ -316,9 +382,9 @@ function CreateOrImportScreen({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    navigator.clipboard.writeText(mnemonic);
-                    toast.success("Seed copied");
+                  onClick={async () => {
+                    await copySensitive(mnemonic, 30_000);
+                    toast.success("Seed copied — clipboard clears in 30s");
                   }}
                   disabled={!mnemonic}
                 >
@@ -362,7 +428,7 @@ function CreateOrImportScreen({
 
         <div className="grid grid-cols-2 gap-3 border-t border-border pt-4">
           <div>
-            <Label htmlFor="p1">Passphrase (min 8 chars)</Label>
+            <Label htmlFor="p1">Passphrase (min 12 chars)</Label>
             <Input id="p1" type="password" value={pass1} onChange={(e) => setPass1(e.target.value)} />
           </div>
           <div>
@@ -383,66 +449,34 @@ function CreateOrImportScreen({
 /* ───────────────────────── Main wallet ───────────────────────── */
 
 function WalletScreen({
-  vault,
-  passphrase,
-  onVaultChange,
+  session,
+  onAddDerived,
 }: {
-  vault: VaultPayload;
-  passphrase: string;
-  onVaultChange: (v: VaultPayload) => void;
+  session: WalletSession;
+  onAddDerived: (passphrase: string) => Promise<void>;
 }) {
-  const [accounts, setAccounts] = useState<AccountKey[]>([]);
+  const { accounts, hasMnemonic } = session;
   const [activeIdx, setActiveIdx] = useState(0);
+  const [addOpen, setAddOpen] = useState(false);
+  const [addPass, setAddPass] = useState("");
+  const [addBusy, setAddBusy] = useState(false);
 
-  // Build accounts from vault on change
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const list: AccountKey[] = [];
-      const errors: string[] = [];
-      if (vault.mnemonic) {
-        for (let i = 0; i < Math.max(1, vault.derivedCount); i++) {
-          try {
-            list.push(await deriveAccount(vault.mnemonic, i));
-          } catch (e) {
-            console.error(`Failed to derive account ${i}:`, e);
-            errors.push(`Account ${i + 1}: ${(e as Error).message}`);
-          }
-        }
-      }
-      for (const imp of vault.imported ?? []) {
-        try {
-          list.push(await importWif(imp.wif, imp.label));
-        } catch (e) {
-          console.error(`Failed to import ${imp.label}:`, e);
-          errors.push(`${imp.label}: ${(e as Error).message}`);
-        }
-      }
-      if (!cancelled) {
-        setAccounts(list);
-        setActiveIdx((idx) => Math.min(idx, Math.max(0, list.length - 1)));
-        if (errors.length && list.length === 0) {
-          toast.error(`Failed to load accounts: ${errors[0]}`);
-        } else if (errors.length) {
-          toast.warning(`Some accounts failed to load: ${errors[0]}`);
-        }
-      }
-    })().catch((e) => {
-      console.error(e);
-      toast.error(`Failed to load accounts: ${(e as Error).message}`);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [vault]);
+    setActiveIdx((idx) => Math.min(idx, Math.max(0, accounts.length - 1)));
+  }, [accounts.length]);
 
-
-  const addDerived = async () => {
-    if (!vault.mnemonic) return;
-    const next = { ...vault, derivedCount: (vault.derivedCount ?? 1) + 1 };
-    const blob = await encryptJson(next, passphrase);
-    saveVault(blob);
-    onVaultChange(next);
+  const handleAdd = async () => {
+    setAddBusy(true);
+    try {
+      await onAddDerived(addPass);
+      toast.success("Account added");
+      setAddOpen(false);
+      setAddPass("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to add account");
+    } finally {
+      setAddBusy(false);
+    }
   };
 
   if (accounts.length === 0) {
@@ -460,12 +494,33 @@ function WalletScreen({
       <aside className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">Accounts</h2>
-          {vault.mnemonic && (
-            <Button size="sm" variant="ghost" onClick={addDerived}>
+          {hasMnemonic && (
+            <Button size="sm" variant="ghost" onClick={() => setAddOpen((o) => !o)}>
               <Plus className="h-4 w-4" />
             </Button>
           )}
         </div>
+        {addOpen && (
+          <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+            <Label htmlFor="addpass" className="text-xs">Re-enter passphrase</Label>
+            <Input
+              id="addpass"
+              type="password"
+              value={addPass}
+              onChange={(e) => setAddPass(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && addPass && handleAdd()}
+              autoFocus
+            />
+            <div className="flex gap-2">
+              <Button size="sm" className="flex-1" disabled={addBusy || !addPass} onClick={handleAdd}>
+                {addBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Add
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => { setAddOpen(false); setAddPass(""); }}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
         <div className="space-y-1">
           {accounts.map((a, i) => (
             <button
@@ -495,6 +550,7 @@ function WalletScreen({
     </div>
   );
 }
+
 
 /* ───────────────────────── Account panel ───────────────────────── */
 
@@ -594,8 +650,8 @@ function ReceivePanel({ address }: { address: string }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              navigator.clipboard.writeText(address);
+            onClick={async () => {
+              await copySensitive(address, 60_000);
               toast.success("Address copied");
             }}
           >
@@ -626,6 +682,7 @@ function SendPanel({
   const [feeRate, setFeeRate] = useState(TXC_DEFAULT_FEE_RATE);
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [confirmedUtxos, setConfirmedUtxos] = useState<Utxo[]>([]);
 
   useEffect(() => {
     esplora.feeRates().then((r) => {
@@ -633,6 +690,20 @@ function SendPanel({
       setFeeRate(f);
     });
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    esplora
+      .addressUtxos(account.address)
+      .then((utxos) => {
+        if (cancelled) return;
+        setConfirmedUtxos(utxos.filter((u) => u.status.confirmed));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [account.address]);
 
   const send = async () => {
     setBusy(true);
@@ -667,13 +738,24 @@ function SendPanel({
       confirmed.sort((a, b) => b.value - a.value);
       const selected: typeof confirmed = [];
       let total = 0;
-      // overestimate fee for selection: assume 2 outputs
       const target = amountSats;
+      let satisfied = false;
       for (const u of confirmed) {
         selected.push(u);
         total += u.value;
         const estFee = (10 + 148 * selected.length + 68) * feeRate;
-        if (total >= target + estFee) break;
+        if (total >= target + estFee) {
+          satisfied = true;
+          break;
+        }
+      }
+      if (!satisfied) {
+        const estFee = (10 + 148 * selected.length + 68) * feeRate;
+        const shortBy = target + estFee - total;
+        toast.error(
+          `Insufficient funds after fees — short by ~${satsToTxc(shortBy)} TXC. Try a lower amount or fee rate.`,
+        );
+        return;
       }
       const { hex, feeSats } = await buildAndSign({
         account,
@@ -709,6 +791,7 @@ function SendPanel({
       setBusy(false);
     }
   };
+
 
   return (
     <Card>
@@ -757,11 +840,13 @@ function SendPanel({
               type="button"
               variant="outline"
               onClick={() => {
-                // max = balance - rough fee
-                const estFee = (10 + 148 * 1 + 34) * feeRate;
+                // Spend ALL confirmed UTXOs, so fee covers all inputs + 1 output.
+                const numInputs = Math.max(1, confirmedUtxos.length);
+                const estFee = (10 + 148 * numInputs + 34) * feeRate;
                 const max = Math.max(0, balance - estFee);
                 setAmount(satsToTxc(max));
               }}
+              disabled={confirmedUtxos.length === 0}
             >
               Max
             </Button>

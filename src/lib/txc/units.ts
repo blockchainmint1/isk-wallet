@@ -1,10 +1,16 @@
 import { TXC_DECIMALS } from "./network";
 
-const SATS_PER_TXC = 10 ** TXC_DECIMALS;
+const SATS_PER_TXC = 10n ** BigInt(TXC_DECIMALS);
 
 export function satsToTxc(sats: number | bigint): string {
-  const n = typeof sats === "bigint" ? Number(sats) : sats;
-  return (n / SATS_PER_TXC).toFixed(8).replace(/\.?0+$/, "");
+  const n = typeof sats === "bigint" ? sats : BigInt(Math.trunc(sats));
+  const neg = n < 0n;
+  const abs = neg ? -n : n;
+  const whole = abs / SATS_PER_TXC;
+  const frac = (abs % SATS_PER_TXC).toString().padStart(TXC_DECIMALS, "0");
+  const trimmed = frac.replace(/0+$/, "");
+  const body = trimmed ? `${whole.toString()}.${trimmed}` : whole.toString();
+  return neg ? `-${body}` : body;
 }
 
 export function txcToSats(txc: string): number {
@@ -14,9 +20,13 @@ export function txcToSats(txc: string): number {
   }
   const [whole, frac = ""] = trimmed.split(".");
   const padded = (frac + "00000000").slice(0, 8);
-  return Number(whole) * SATS_PER_TXC + Number(padded);
+  const total = BigInt(whole) * SATS_PER_TXC + BigInt(padded);
+  if (total > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("Amount exceeds safe integer range");
+  }
+  return Number(total);
 }
 
-export function formatTxc(sats: number): string {
+export function formatTxc(sats: number | bigint): string {
   return `${satsToTxc(sats)} TXC`;
 }

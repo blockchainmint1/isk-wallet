@@ -210,14 +210,9 @@ export async function buildAndSign(args: {
   const signer = await account.getSigner();
 
   // Fetch prev tx hex for each input (legacy P2PKH needs nonWitnessUtxo).
+  const { esplora } = await import("./esplora");
   const prevHexes = await Promise.all(
-    utxos.map(async (u) => {
-      const res = await fetch(
-        `https://mempool.texitcoin.org/api/tx/${u.txid}/hex`,
-      );
-      if (!res.ok) throw new Error(`Failed to fetch prev tx ${u.txid}`);
-      return res.text();
-    }),
+    utxos.map((u) => esplora.txHex(u.txid)),
   );
 
   const psbt = new bitcoin.Psbt({ network: TXC_NETWORK });
