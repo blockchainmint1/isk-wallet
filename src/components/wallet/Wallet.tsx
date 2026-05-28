@@ -203,7 +203,9 @@ export function Wallet() {
           <WalletScreen
             session={session}
             onAddDerived={addDerivedAccount}
+            onImportMore={importMore}
           />
+
         )}
       </main>
 
