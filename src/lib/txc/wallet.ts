@@ -161,9 +161,9 @@ export async function buildAndSign(args: {
   const change = totalIn - amountSats - fee;
   if (change < 0) throw new Error("Insufficient funds for amount + fee");
 
-  psbt.addOutput({ address: toAddress, value: amountSats });
+  psbt.addOutput({ address: toAddress, value: BigInt(amountSats) });
   if (change >= 10_000) {
-    psbt.addOutput({ address: account.address, value: change });
+    psbt.addOutput({ address: account.address, value: BigInt(change) });
   }
   // If change is dust, it goes to miners as additional fee.
 
