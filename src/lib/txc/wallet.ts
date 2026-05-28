@@ -186,8 +186,10 @@ export async function importWif(
     address,
     getSigner: async () => ({
       publicKey: pubkey,
+      privateKey: decoded.privateKey,
       sign: (hash) => ecc.sign(hash, decoded.privateKey),
     }),
+
   };
 }
 
