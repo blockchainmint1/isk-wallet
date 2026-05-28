@@ -7,30 +7,50 @@ import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
 type BufferCtor = typeof import("buffer").Buffer;
 let Buffer: BufferCtor;
 
-let initPromise: Promise<{
+let bufferPromise: Promise<BufferCtor> | null = null;
+let bip39Promise: Promise<typeof import("bip39")> | null = null;
+let walletLibsPromise: Promise<{
   bitcoin: typeof import("bitcoinjs-lib");
   ECPair: import("ecpair").ECPairAPI;
   BIP32: import("bip32").BIP32API;
   bip39: typeof import("bip39");
 }> | null = null;
 
-async function getLibs() {
-  if (!initPromise) {
-    initPromise = (async () => {
-      // 1. Load the Buffer polyfill FIRST and install it on globalThis.
-      //    bip39 / bitcoinjs-lib / bip32 reference `Buffer` at module-eval
-      //    time, so it must exist on globalThis before we import them.
+async function ensureBuffer() {
+  if (!bufferPromise) {
+    bufferPromise = (async () => {
       const bufferMod = await import("buffer/");
       Buffer = (bufferMod as unknown as { Buffer: BufferCtor }).Buffer;
       const g = globalThis as { Buffer?: unknown };
       if (!g.Buffer) g.Buffer = Buffer;
+      return Buffer;
+    })();
+  }
+  return bufferPromise;
+}
 
-      // 2. Now safe to load the crypto libs in parallel.
-      const [bitcoin, ecpairMod, bip32Mod, bip39, ecc] = await Promise.all([
+async function getBip39() {
+  if (!bip39Promise) {
+    bip39Promise = (async () => {
+      // bip39 references `Buffer` at module-eval time, so install the browser
+      // polyfill before importing it.
+      await ensureBuffer();
+      return import("bip39");
+    })();
+  }
+  return bip39Promise;
+}
+
+async function getLibs() {
+  if (!walletLibsPromise) {
+    walletLibsPromise = (async () => {
+      const bip39 = await getBip39();
+
+      // Now safe to load the signing/address libraries in parallel.
+      const [bitcoin, ecpairMod, bip32Mod, ecc] = await Promise.all([
         import("bitcoinjs-lib"),
         import("ecpair"),
         import("bip32"),
-        import("bip39"),
         import("@bitcoinerlab/secp256k1"),
       ]);
       const eccLib = (ecc as { default?: unknown }).default ?? ecc;
@@ -40,7 +60,17 @@ async function getLibs() {
       return { bitcoin, ECPair, BIP32, bip39 };
     })();
   }
-  return initPromise;
+  return walletLibsPromise;
+}
+
+function randomEntropy(size: number) {
+  const crypto = globalThis.crypto;
+  if (!crypto?.getRandomValues) {
+    throw new Error("Secure browser crypto is unavailable");
+  }
+  const bytes = new Uint8Array(size);
+  crypto.getRandomValues(bytes);
+  return Buffer.from(bytes);
 }
 
 export interface AccountKey {
@@ -57,12 +87,12 @@ export interface Signer {
 }
 
 export async function generateMnemonic(strength: 128 | 256 = 128): Promise<string> {
-  const { bip39 } = await getLibs();
-  return bip39.generateMnemonic(strength);
+  const bip39 = await getBip39();
+  return bip39.entropyToMnemonic(randomEntropy(strength / 8));
 }
 
 export async function validateMnemonic(mnemonic: string): Promise<boolean> {
-  const { bip39 } = await getLibs();
+  const bip39 = await getBip39();
   return bip39.validateMnemonic(mnemonic.trim());
 }
 
