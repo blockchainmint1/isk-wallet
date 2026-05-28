@@ -25,7 +25,7 @@ async function getLibs() {
         import("bip39"),
         import("@bitcoinerlab/secp256k1"),
       ]);
-      Buffer = (bufferMod as typeof import("buffer")).Buffer;
+      Buffer = (bufferMod as { Buffer: BufferCtor }).Buffer;
       if (typeof globalThis !== "undefined" && !(globalThis as { Buffer?: unknown }).Buffer) {
         (globalThis as { Buffer?: unknown }).Buffer = Buffer;
       }
