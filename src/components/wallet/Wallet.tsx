@@ -113,13 +113,48 @@ export function Wallet() {
     const updated: VaultPayload = { ...v, derivedCount: nextIdx + 1 };
     const newBlob = await encryptJson(updated, passphrase);
     saveVault(newBlob);
-    // Scrub the decrypted mnemonic from our local var.
     (updated as { mnemonic?: string }).mnemonic = undefined;
     (v as { mnemonic?: string }).mnemonic = undefined;
     setSession((s) =>
       s ? { ...s, accounts: [...s.accounts, newAcct], derivedCount: nextIdx + 1 } : s,
     );
   };
+
+  // Import another seed phrase OR WIF private key into the existing vault.
+  const importMore = async (passphrase: string, value: string, label?: string): Promise<void> => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, passphrase);
+    const text = value.trim();
+    if (!text) throw new Error("Empty value");
+
+    const updated: VaultPayload = { ...v };
+    const newAccounts: AccountKey[] = [];
+
+    if (text.split(/\s+/).length >= 12) {
+      const ok = await validateMnemonic(text);
+      if (!ok) throw new Error("Invalid BIP39 mnemonic");
+      const existing = updated.extraSeeds ?? [];
+      const entry = { mnemonic: text, label: label?.trim() || `Seed ${existing.length + 2}`, derivedCount: 1 };
+      updated.extraSeeds = [...existing, entry];
+      const acct = await deriveAccount(text, 0);
+      newAccounts.push({ ...acct, label: `${entry.label} #1` });
+    } else {
+      const acct = await importWif(text, label?.trim() || undefined);
+      updated.imported = [...(updated.imported ?? []), { wif: text, label: acct.label }];
+      newAccounts.push(acct);
+    }
+
+    const newBlob = await encryptJson(updated, passphrase);
+    saveVault(newBlob);
+    (updated as { mnemonic?: string }).mnemonic = undefined;
+    (v as { mnemonic?: string }).mnemonic = undefined;
+    setSession((s) =>
+      s ? { ...s, accounts: [...s.accounts, ...newAccounts], hasMnemonic: s.hasMnemonic || Boolean(updated.mnemonic) } : s,
+    );
+  };
+
+
 
   return (
     <div className="min-h-screen bg-background text-foreground">
