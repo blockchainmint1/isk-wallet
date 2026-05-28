@@ -30,14 +30,15 @@ async function ensureBuffer() {
         default?: { Buffer?: BufferCtor } | BufferCtor;
       };
       const defaultExport = mod.default;
-      Buffer =
+      const resolvedBuffer =
         mod.Buffer ??
         (typeof defaultExport === "function"
           ? defaultExport
           : defaultExport?.Buffer);
-      if (!Buffer?.from) {
+      if (!resolvedBuffer?.from) {
         throw new Error("Browser Buffer polyfill failed to load");
       }
+      Buffer = resolvedBuffer;
       const g = globalThis as { Buffer?: unknown };
       if (!g.Buffer) g.Buffer = Buffer;
       return Buffer;
