@@ -159,9 +159,12 @@ export async function importWif(
   wif: string,
   label?: string,
 ): Promise<AccountKey> {
-  const { bitcoin, ECPair } = await getLibs();
-  const pair = ECPair.fromWIF(wif.trim(), TXC_NETWORK);
-  const pubkey = pair.publicKey;
+  const { bitcoin, ecc } = await getLibs();
+  const decoded = wifDecode(wif.trim());
+  if (decoded.version !== TXC_NETWORK.wif) throw new Error("Invalid network version");
+  if (!ecc.isPrivate(decoded.privateKey)) throw new Error("Private key not in range [1, n)");
+  const pubkey = ecc.pointFromScalar(decoded.privateKey, decoded.compressed);
+  if (!pubkey) throw new Error("Failed to derive public key");
   const address = p2pkhAddress(bitcoin, pubkey);
   return {
     index: -1,
@@ -169,7 +172,7 @@ export async function importWif(
     address,
     getSigner: async () => ({
       publicKey: pubkey,
-      sign: (hash) => pair.sign(hash),
+      sign: (hash) => ecc.sign(hash, decoded.privateKey),
     }),
   };
 }
