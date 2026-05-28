@@ -3,67 +3,31 @@
 import { sha256 } from "@noble/hashes/sha256";
 import { sha512 } from "@noble/hashes/sha512";
 import { pbkdf2 } from "@noble/hashes/pbkdf2";
+import * as wifCodec from "wif";
 
 import { BIP39_ENGLISH_WORDLIST } from "./bip39-wordlist";
 import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
 
 const BIP39_WORDS: readonly string[] = BIP39_ENGLISH_WORDLIST;
 
-// Buffer is loaded lazily (client-only) alongside the crypto libs so SSR never
-// touches "buffer" or "node:buffer" (both blow up in the worker bundle).
-type BufferCtor = typeof import("buffer").Buffer;
-let Buffer: BufferCtor;
-
-let bufferPromise: Promise<BufferCtor> | null = null;
 let walletLibsPromise: Promise<{
   bitcoin: typeof import("bitcoinjs-lib");
-  ECPair: import("ecpair").ECPairAPI;
   BIP32: import("bip32").BIP32API;
+  ecc: typeof import("@bitcoinerlab/secp256k1");
 }> | null = null;
-
-async function ensureBuffer() {
-  if (!bufferPromise) {
-    bufferPromise = (async () => {
-      const bufferMod = await import("buffer/");
-      const mod = bufferMod as unknown as {
-        Buffer?: BufferCtor;
-        default?: { Buffer?: BufferCtor } | BufferCtor;
-      };
-      const defaultExport = mod.default;
-      const resolvedBuffer =
-        mod.Buffer ??
-        (typeof defaultExport === "function"
-          ? defaultExport
-          : defaultExport?.Buffer);
-      if (!resolvedBuffer?.from) {
-        throw new Error("Browser Buffer polyfill failed to load");
-      }
-      Buffer = resolvedBuffer;
-      const g = globalThis as { Buffer?: unknown };
-      if (!g.Buffer) g.Buffer = Buffer;
-      return Buffer;
-    })();
-  }
-  return bufferPromise;
-}
 
 async function getLibs() {
   if (!walletLibsPromise) {
     walletLibsPromise = (async () => {
-      await ensureBuffer();
-
-      // Now safe to load the signing/address libraries in parallel.
-      const [bitcoin, ecpairMod, bip32Mod, ecc] = await Promise.all([
+      const [bitcoin, bip32Mod, ecc] = await Promise.all([
         import("bitcoinjs-lib"),
-        import("ecpair"),
         import("bip32"),
         import("@bitcoinerlab/secp256k1"),
       ]);
       const eccLib = (ecc as { default?: unknown }).default ?? ecc;
       bitcoin.initEccLib(eccLib as never);
-      const ECPair = ecpairMod.ECPairFactory(eccLib as never);
       const BIP32 = bip32Mod.BIP32Factory(eccLib as never);
-      return { bitcoin, ECPair, BIP32 };
+      return { bitcoin, BIP32, ecc: eccLib as typeof import("@bitcoinerlab/secp256k1") };
     })();
   }
   return walletLibsPromise;
@@ -167,6 +131,16 @@ function p2pkhAddress(
   return address;
 }
 
+function wifDecode(value: string) {
+  const codec = wifCodec as unknown as {
+    decode?: typeof import("wif").decode;
+    default?: { decode?: typeof import("wif").decode };
+  };
+  const decode = codec.decode ?? codec.default?.decode;
+  if (!decode) throw new Error("WIF decoder failed to load");
+  return decode(value);
+}
+
 
 export async function deriveAccount(
   mnemonic: string,
@@ -195,9 +169,12 @@ export async function importWif(
   wif: string,
   label?: string,
 ): Promise<AccountKey> {
-  const { bitcoin, ECPair } = await getLibs();
-  const pair = ECPair.fromWIF(wif.trim(), TXC_NETWORK);
-  const pubkey = pair.publicKey;
+  const { bitcoin, ecc } = await getLibs();
+  const decoded = wifDecode(wif.trim());
+  if (decoded.version !== TXC_NETWORK.wif) throw new Error("Invalid network version");
+  if (!ecc.isPrivate(decoded.privateKey)) throw new Error("Private key not in range [1, n)");
+  const pubkey = ecc.pointFromScalar(decoded.privateKey, decoded.compressed);
+  if (!pubkey) throw new Error("Failed to derive public key");
   const address = p2pkhAddress(bitcoin, pubkey);
   return {
     index: -1,
@@ -205,7 +182,7 @@ export async function importWif(
     address,
     getSigner: async () => ({
       publicKey: pubkey,
-      sign: (hash) => pair.sign(hash),
+      sign: (hash) => ecc.sign(hash, decoded.privateKey),
     }),
   };
 }
