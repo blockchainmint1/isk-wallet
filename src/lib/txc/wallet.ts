@@ -1,11 +1,11 @@
 // Wallet primitives: HD derivation, WIF import, address generation.
 // Lazy-loads bitcoinjs-lib + tiny-secp256k1 (wasm) so SSR never touches them.
-import { Buffer } from "node:buffer";
 import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
 
-if (typeof globalThis !== "undefined" && !(globalThis as { Buffer?: unknown }).Buffer) {
-  (globalThis as { Buffer?: unknown }).Buffer = Buffer;
-}
+// Buffer is loaded lazily (client-only) alongside the crypto libs so SSR never
+// touches "buffer" or "node:buffer" (both blow up in the worker bundle).
+type BufferCtor = typeof import("buffer").Buffer;
+let Buffer: BufferCtor;
 
 let initPromise: Promise<{
   bitcoin: typeof import("bitcoinjs-lib");
@@ -17,13 +17,18 @@ let initPromise: Promise<{
 async function getLibs() {
   if (!initPromise) {
     initPromise = (async () => {
-      const [bitcoin, ecpairMod, bip32Mod, bip39, ecc] = await Promise.all([
+      const [bufferMod, bitcoin, ecpairMod, bip32Mod, bip39, ecc] = await Promise.all([
+        import("buffer"),
         import("bitcoinjs-lib"),
         import("ecpair"),
         import("bip32"),
         import("bip39"),
         import("@bitcoinerlab/secp256k1"),
       ]);
+      Buffer = bufferMod.Buffer;
+      if (typeof globalThis !== "undefined" && !(globalThis as { Buffer?: unknown }).Buffer) {
+        (globalThis as { Buffer?: unknown }).Buffer = Buffer;
+      }
       const eccLib = (ecc as { default?: unknown }).default ?? ecc;
       bitcoin.initEccLib(eccLib as never);
       const ECPair = ecpairMod.ECPairFactory(eccLib as never);
