@@ -59,6 +59,7 @@ export const esplora = {
   addressInfo: (a: string) => get<AddressInfo>(`/address/${a}`),
   addressUtxos: (a: string) => get<Utxo[]>(`/address/${a}/utxo`),
   addressTxs: (a: string) => get<Tx[]>(`/address/${a}/txs`),
+  txHex: (txid: string) => get<string>(`/tx/${txid}/hex`),
   async broadcast(rawHex: string): Promise<string> {
     const res = await fetch(`${TXC_API_BASE}/tx`, {
       method: "POST",
