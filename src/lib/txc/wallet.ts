@@ -18,14 +18,14 @@ async function getLibs() {
   if (!initPromise) {
     initPromise = (async () => {
       const [bufferMod, bitcoin, ecpairMod, bip32Mod, bip39, ecc] = await Promise.all([
-        import("buffer"),
+        import("buffer/"),
         import("bitcoinjs-lib"),
         import("ecpair"),
         import("bip32"),
         import("bip39"),
         import("@bitcoinerlab/secp256k1"),
       ]);
-      Buffer = bufferMod.Buffer;
+      Buffer = (bufferMod as unknown as { Buffer: BufferCtor }).Buffer;
       if (typeof globalThis !== "undefined" && !(globalThis as { Buffer?: unknown }).Buffer) {
         (globalThis as { Buffer?: unknown }).Buffer = Buffer;
       }
