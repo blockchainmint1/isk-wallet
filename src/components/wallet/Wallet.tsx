@@ -498,15 +498,25 @@ function CreateOrImportScreen({
 function WalletScreen({
   session,
   onAddDerived,
+  onImportMore,
 }: {
   session: WalletSession;
   onAddDerived: (passphrase: string) => Promise<void>;
+  onImportMore: (passphrase: string, value: string, label?: string) => Promise<void>;
 }) {
   const { accounts, hasMnemonic } = session;
   const [activeIdx, setActiveIdx] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
   const [addPass, setAddPass] = useState("");
   const [addBusy, setAddBusy] = useState(false);
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [impPass, setImpPass] = useState("");
+  const [impValue, setImpValue] = useState("");
+  const [impLabel, setImpLabel] = useState("");
+  const [impBusy, setImpBusy] = useState(false);
+
+  const [mobileListOpen, setMobileListOpen] = useState(false);
 
   useEffect(() => {
     setActiveIdx((idx) => Math.min(idx, Math.max(0, accounts.length - 1)));
@@ -526,6 +536,20 @@ function WalletScreen({
     }
   };
 
+  const handleImport = async () => {
+    setImpBusy(true);
+    try {
+      await onImportMore(impPass, impValue, impLabel || undefined);
+      toast.success("Imported");
+      setImportOpen(false);
+      setImpPass(""); setImpValue(""); setImpLabel("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Import failed");
+    } finally {
+      setImpBusy(false);
+    }
+  };
+
   if (accounts.length === 0) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
@@ -536,67 +560,128 @@ function WalletScreen({
 
   const active = accounts[activeIdx];
 
-  return (
-    <div className="grid gap-6 md:grid-cols-[260px_1fr]">
-      <aside className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Accounts</h2>
+  const accountList = (
+    <div className="space-y-1">
+      {accounts.map((a, i) => (
+        <button
+          key={a.address + i}
+          onClick={() => { setActiveIdx(i); setMobileListOpen(false); }}
+          className={`w-full rounded-md border px-3 py-2 text-left transition ${
+            i === activeIdx
+              ? "border-primary bg-primary/5"
+              : "border-border hover:border-foreground/30"
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium truncate">{a.label}</span>
+            {a.index === -1 && <Badge variant="secondary" className="ml-2 shrink-0">WIF</Badge>}
+          </div>
+          <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+            {a.address}
+          </div>
+        </button>
+      ))}
+    </div>
+  );
+
+  const sidebarControls = (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Accounts ({accounts.length})</h2>
+        <div className="flex items-center gap-1">
           {hasMnemonic && (
-            <Button size="sm" variant="ghost" onClick={() => setAddOpen((o) => !o)}>
+            <Button size="sm" variant="ghost" title="Derive next account from seed" onClick={() => { setAddOpen((o) => !o); setImportOpen(false); }}>
               <Plus className="h-4 w-4" />
             </Button>
           )}
+          <Button size="sm" variant="ghost" title="Import another seed or WIF" onClick={() => { setImportOpen((o) => !o); setAddOpen(false); }}>
+            <KeyRound className="h-4 w-4" />
+          </Button>
         </div>
-        {addOpen && (
-          <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
-            <Label htmlFor="addpass" className="text-xs">Re-enter passphrase</Label>
-            <Input
-              id="addpass"
-              type="password"
-              value={addPass}
-              onChange={(e) => setAddPass(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addPass && handleAdd()}
-              autoFocus
-            />
-            <div className="flex gap-2">
-              <Button size="sm" className="flex-1" disabled={addBusy || !addPass} onClick={handleAdd}>
-                {addBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Add
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => { setAddOpen(false); setAddPass(""); }}>
-                Cancel
-              </Button>
-            </div>
+      </div>
+      {addOpen && (
+        <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+          <Label htmlFor="addpass" className="text-xs">Re-enter passphrase to derive next account</Label>
+          <Input
+            id="addpass"
+            type="password"
+            value={addPass}
+            onChange={(e) => setAddPass(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && addPass && handleAdd()}
+            autoFocus
+          />
+          <div className="flex gap-2">
+            <Button size="sm" className="flex-1" disabled={addBusy || !addPass} onClick={handleAdd}>
+              {addBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Derive
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => { setAddOpen(false); setAddPass(""); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {importOpen && (
+        <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+          <Label className="text-xs">Import another seed phrase or WIF</Label>
+          <Textarea
+            rows={3}
+            placeholder="12/24 words OR a single WIF key"
+            value={impValue}
+            onChange={(e) => setImpValue(e.target.value)}
+            className="font-mono text-xs"
+          />
+          <Input
+            placeholder="Label (optional)"
+            value={impLabel}
+            onChange={(e) => setImpLabel(e.target.value)}
+          />
+          <Input
+            type="password"
+            placeholder="Vault passphrase"
+            value={impPass}
+            onChange={(e) => setImpPass(e.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button size="sm" className="flex-1" disabled={impBusy || !impPass || !impValue} onClick={handleImport}>
+              {impBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Import
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => { setImportOpen(false); setImpPass(""); setImpValue(""); setImpLabel(""); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {accountList}
+    </div>
+  );
+
+  return (
+    <div className="grid gap-6 md:grid-cols-[260px_1fr]">
+      {/* Mobile: collapsible account switcher */}
+      <div className="md:hidden">
+        <button
+          className="flex w-full items-center justify-between rounded-md border border-border bg-card px-3 py-3"
+          onClick={() => setMobileListOpen((o) => !o)}
+        >
+          <div className="min-w-0 text-left">
+            <div className="text-xs text-muted-foreground">Active account</div>
+            <div className="truncate text-sm font-medium">{active.label}</div>
+            <div className="truncate font-mono text-[11px] text-muted-foreground">{active.address}</div>
+          </div>
+          <ChevronDown className={`h-4 w-4 shrink-0 transition ${mobileListOpen ? "rotate-180" : ""}`} />
+        </button>
+        {mobileListOpen && (
+          <div className="mt-2 rounded-md border border-border bg-card p-3">
+            {sidebarControls}
           </div>
         )}
-        <div className="space-y-1">
-          {accounts.map((a, i) => (
-            <button
-              key={a.address}
-              onClick={() => setActiveIdx(i)}
-              className={`w-full rounded-md border px-3 py-2 text-left transition ${
-                i === activeIdx
-                  ? "border-primary bg-primary/5"
-                  : "border-border hover:border-foreground/30"
-              }`}
-            >
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium">{a.label}</span>
-                {a.index === -1 && <Badge variant="secondary">WIF</Badge>}
-              </div>
-              <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                {a.address}
-              </div>
-            </button>
-          ))}
-        </div>
-      </aside>
+      </div>
+      {/* Desktop sidebar */}
+      <aside className="hidden md:block">{sidebarControls}</aside>
 
-      <section>
+      <section className="min-w-0">
         <AccountPanel key={active.address} account={active} />
       </section>
     </div>
   );
 }
+
 
 
 /* ───────────────────────── Account panel ───────────────────────── */
