@@ -22,11 +22,12 @@ async function getLibs() {
         import("ecpair"),
         import("bip32"),
         import("bip39"),
-        import("tiny-secp256k1"),
+        import("@bitcoinerlab/secp256k1"),
       ]);
-      bitcoin.initEccLib(ecc as never);
-      const ECPair = ecpairMod.ECPairFactory(ecc as never);
-      const BIP32 = bip32Mod.BIP32Factory(ecc as never);
+      const eccLib = (ecc as { default?: unknown }).default ?? ecc;
+      bitcoin.initEccLib(eccLib as never);
+      const ECPair = ecpairMod.ECPairFactory(eccLib as never);
+      const BIP32 = bip32Mod.BIP32Factory(eccLib as never);
       return { bitcoin, ECPair, BIP32, bip39 };
     })();
   }
