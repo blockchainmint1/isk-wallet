@@ -17,18 +17,22 @@ let initPromise: Promise<{
 async function getLibs() {
   if (!initPromise) {
     initPromise = (async () => {
-      const [bufferMod, bitcoin, ecpairMod, bip32Mod, bip39, ecc] = await Promise.all([
-        import("buffer/"),
+      // 1. Load the Buffer polyfill FIRST and install it on globalThis.
+      //    bip39 / bitcoinjs-lib / bip32 reference `Buffer` at module-eval
+      //    time, so it must exist on globalThis before we import them.
+      const bufferMod = await import("buffer/");
+      Buffer = (bufferMod as unknown as { Buffer: BufferCtor }).Buffer;
+      const g = globalThis as { Buffer?: unknown };
+      if (!g.Buffer) g.Buffer = Buffer;
+
+      // 2. Now safe to load the crypto libs in parallel.
+      const [bitcoin, ecpairMod, bip32Mod, bip39, ecc] = await Promise.all([
         import("bitcoinjs-lib"),
         import("ecpair"),
         import("bip32"),
         import("bip39"),
         import("@bitcoinerlab/secp256k1"),
       ]);
-      Buffer = (bufferMod as unknown as { Buffer: BufferCtor }).Buffer;
-      if (typeof globalThis !== "undefined" && !(globalThis as { Buffer?: unknown }).Buffer) {
-        (globalThis as { Buffer?: unknown }).Buffer = Buffer;
-      }
       const eccLib = (ecc as { default?: unknown }).default ?? ecc;
       bitcoin.initEccLib(eccLib as never);
       const ECPair = ecpairMod.ECPairFactory(eccLib as never);
