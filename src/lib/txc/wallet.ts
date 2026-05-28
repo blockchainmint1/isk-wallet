@@ -84,8 +84,10 @@ export interface AccountKey {
 
 export interface Signer {
   publicKey: Uint8Array;
+  privateKey: Uint8Array;
   sign: (hash: Uint8Array) => Uint8Array;
 }
+
 
 export async function generateMnemonic(strength: 128 | 256 = 128): Promise<string> {
   return entropyToMnemonic(randomEntropy(strength / 8));
