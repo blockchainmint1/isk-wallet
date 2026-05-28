@@ -162,8 +162,10 @@ export async function deriveAccount(
     address,
     getSigner: async () => ({
       publicKey: pubkey,
+      privateKey: child.privateKey!,
       sign: (hash) => child.sign(hash),
     }),
+
   };
 }
 
