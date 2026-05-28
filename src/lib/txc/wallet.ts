@@ -1,5 +1,8 @@
 // Wallet primitives: HD derivation, WIF import, address generation.
 // Lazy-loads bitcoinjs-lib + tiny-secp256k1 (wasm) so SSR never touches them.
+import { sha256 } from "@noble/hashes/sha256";
+
+import { BIP39_ENGLISH_WORDLIST } from "./bip39-wordlist";
 import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
 
 // Buffer is loaded lazily (client-only) alongside the crypto libs so SSR never
@@ -73,6 +76,26 @@ function randomEntropy(size: number) {
   return Buffer.from(bytes);
 }
 
+function bytesToBinary(bytes: Uint8Array) {
+  return Array.from(bytes, (byte) => byte.toString(2).padStart(8, "0")).join("");
+}
+
+function entropyToMnemonic(entropy: Uint8Array) {
+  const entropyBits = bytesToBinary(entropy);
+  const checksumLength = entropy.length / 4;
+  const checksumBits = bytesToBinary(sha256(entropy)).slice(0, checksumLength);
+  const bits = entropyBits + checksumBits;
+  const words = bits.match(/.{1,11}/g)?.map((chunk) => {
+    return BIP39_ENGLISH_WORDLIST[Number.parseInt(chunk, 2)];
+  });
+
+  if (!words || words.some((word) => !word)) {
+    throw new Error("Failed to map entropy to BIP39 words");
+  }
+
+  return words.join(" ");
+}
+
 export interface AccountKey {
   index: number; // derivation index, or -1 for imported WIFs
   label: string;
@@ -87,8 +110,8 @@ export interface Signer {
 }
 
 export async function generateMnemonic(strength: 128 | 256 = 128): Promise<string> {
-  const bip39 = await getBip39();
-  return bip39.entropyToMnemonic(randomEntropy(strength / 8));
+  await ensureBuffer();
+  return entropyToMnemonic(randomEntropy(strength / 8));
 }
 
 export async function validateMnemonic(mnemonic: string): Promise<boolean> {
