@@ -1,6 +1,6 @@
 // Wallet primitives: HD derivation, WIF import, address generation.
 // Lazy-loads bitcoinjs-lib + tiny-secp256k1 (wasm) so SSR never touches them.
-import { Buffer } from "buffer";
+import { Buffer } from "node:buffer";
 import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
 
 if (typeof globalThis !== "undefined" && !(globalThis as { Buffer?: unknown }).Buffer) {
