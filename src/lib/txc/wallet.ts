@@ -70,6 +70,17 @@ function bytesToBinary(bytes: Uint8Array) {
   return Array.from(bytes, (byte) => byte.toString(2).padStart(8, "0")).join("");
 }
 
+function hexToBytes(hex: string): Uint8Array {
+  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
+  if (clean.length % 2 !== 0) throw new Error("Invalid hex length");
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+
 function entropyToMnemonic(entropy: Uint8Array) {
   const entropyBits = bytesToBinary(entropy);
   const checksumLength = entropy.length / 4;
@@ -136,12 +147,13 @@ function p2pkhAddress(
   pubkey: Uint8Array,
 ): string {
   const { address } = bitcoin.payments.p2pkh({
-    pubkey: Buffer.from(pubkey),
+    pubkey,
     network: TXC_NETWORK,
   });
   if (!address) throw new Error("Failed to derive address");
   return address;
 }
+
 
 export async function deriveAccount(
   mnemonic: string,
@@ -223,7 +235,7 @@ export async function buildAndSign(args: {
     psbt.addInput({
       hash: u.txid,
       index: u.vout,
-      nonWitnessUtxo: Buffer.from(prevHexes[i], "hex"),
+      nonWitnessUtxo: hexToBytes(prevHexes[i]),
     });
   });
 
@@ -243,12 +255,13 @@ export async function buildAndSign(args: {
   // If change is dust, it goes to miners as additional fee.
 
   const ecSigner = {
-    publicKey: Buffer.from(signer.publicKey),
-    sign: (hash: Buffer) => Buffer.from(signer.sign(new Uint8Array(hash))),
+    publicKey: signer.publicKey,
+    sign: (hash: Uint8Array) => signer.sign(new Uint8Array(hash)),
   };
   for (let i = 0; i < utxos.length; i++) {
     psbt.signInput(i, ecSigner as never);
   }
+
   psbt.finalizeAllInputs();
   const tx = psbt.extractTransaction();
   return { hex: tx.toHex(), feeSats: fee };
