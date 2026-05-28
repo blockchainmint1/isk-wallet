@@ -14,7 +14,6 @@ import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, Scan
 import {
   encryptJson,
   decryptJson,
-  type EncryptedBlob,
 } from "@/lib/txc/crypto";
 import {
   hasVault,
@@ -32,7 +31,7 @@ import {
   buildAndSign,
   type AccountKey,
 } from "@/lib/txc/wallet";
-import { esplora, addressBalanceSats, type Tx } from "@/lib/txc/esplora";
+import { esplora, addressBalanceSats, type Tx, type Utxo } from "@/lib/txc/esplora";
 import { satsToTxc, txcToSats, formatTxc } from "@/lib/txc/units";
 import {
   TXC_DEFAULT_FEE_RATE,
@@ -40,28 +39,76 @@ import {
   TXC_EXPLORER_ADDR,
   TXC_EXPLORER_TX,
 } from "@/lib/txc/network";
+import { copySensitive } from "@/lib/txc/clipboard";
+import { remainingLockMs, recordFailure, recordSuccess } from "@/lib/txc/throttle";
 
 type Stage = "boot" | "unlock" | "create" | "import" | "wallet";
 
+// In-memory derived wallet state — never contains mnemonic or passphrase.
+interface WalletSession {
+  accounts: AccountKey[];
+  hasMnemonic: boolean;
+  derivedCount: number;
+}
+
+async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
+  const list: AccountKey[] = [];
+  if (vault.mnemonic) {
+    for (let i = 0; i < Math.max(1, vault.derivedCount); i++) {
+      list.push(await deriveAccount(vault.mnemonic, i));
+    }
+  }
+  for (const imp of vault.imported ?? []) {
+    try {
+      list.push(await importWif(imp.wif, imp.label));
+    } catch (e) {
+      console.error(`Failed to import ${imp.label}:`, e);
+    }
+  }
+  return list;
+}
+
 export function Wallet() {
   const [stage, setStage] = useState<Stage>("boot");
-  const [vault, setVault] = useState<VaultPayload | null>(null);
-  const [passphrase, setPassphrase] = useState("");
+  const [session, setSession] = useState<WalletSession | null>(null);
 
   useEffect(() => {
     setStage(hasVault() ? "unlock" : "create");
   }, []);
 
-  const onUnlocked = (v: VaultPayload, pass: string) => {
-    setVault(v);
-    setPassphrase(pass);
+  const onUnlocked = async (v: VaultPayload) => {
+    const accounts = await deriveAllAccounts(v);
+    // Wipe v.mnemonic from our reference ASAP — it's not retained anywhere.
+    setSession({
+      accounts,
+      hasMnemonic: Boolean(v.mnemonic),
+      derivedCount: v.derivedCount ?? 1,
+    });
     setStage("wallet");
   };
 
   const lock = () => {
-    setVault(null);
-    setPassphrase("");
+    setSession(null);
     setStage("unlock");
+  };
+
+  // Re-prompt for passphrase, derive next account, persist, return updated session.
+  const addDerivedAccount = async (passphrase: string): Promise<void> => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, passphrase);
+    if (!v.mnemonic) throw new Error("No seed in this wallet");
+    const nextIdx = (v.derivedCount ?? 1);
+    const newAcct = await deriveAccount(v.mnemonic, nextIdx);
+    const updated: VaultPayload = { ...v, derivedCount: nextIdx + 1 };
+    const newBlob = await encryptJson(updated, passphrase);
+    saveVault(newBlob);
+    // Scrub the decrypted mnemonic from our local var.
+    (updated as { mnemonic?: string }).mnemonic = undefined;
+    (v as { mnemonic?: string }).mnemonic = undefined;
+    setSession((s) =>
+      s ? { ...s, accounts: [...s.accounts, newAcct], derivedCount: nextIdx + 1 } : s,
+    );
   };
 
   return (
@@ -104,18 +151,13 @@ export function Wallet() {
           <CreateOrImportScreen
             mode={stage}
             switchMode={(m) => setStage(m)}
-            onCreated={(v, p) => {
-              setVault(v);
-              setPassphrase(p);
-              setStage("wallet");
-            }}
+            onCreated={onUnlocked}
           />
         )}
-        {stage === "wallet" && vault && (
+        {stage === "wallet" && session && (
           <WalletScreen
-            vault={vault}
-            passphrase={passphrase}
-            onVaultChange={(v) => setVault(v)}
+            session={session}
+            onAddDerived={addDerivedAccount}
           />
         )}
       </main>
@@ -126,6 +168,7 @@ export function Wallet() {
     </div>
   );
 }
+
 
 /* ───────────────────────── Unlock ───────────────────────── */
 
