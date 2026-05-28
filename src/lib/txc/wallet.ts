@@ -345,7 +345,7 @@ export async function verifyMessage(
   const hash = magicHash(message);
   let pubkey: Uint8Array | null;
   try {
-    pubkey = ecc.recover(hash, sig, recoveryId, compressed);
+    pubkey = ecc.recover(hash, sig, recoveryId as 0 | 1 | 2 | 3, compressed);
   } catch {
     return false;
   }
