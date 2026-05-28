@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink } from "lucide-react";
+import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown } from "lucide-react";
 import {
   encryptJson,
   decryptJson,
@@ -29,6 +29,8 @@ import {
   importWif,
   validateTxcAddress,
   buildAndSign,
+  signMessage,
+  verifyMessage,
   type AccountKey,
 } from "@/lib/txc/wallet";
 import { esplora, addressBalanceSats, type Tx, type Utxo } from "@/lib/txc/esplora";
@@ -40,7 +42,8 @@ import {
   TXC_EXPLORER_TX,
 } from "@/lib/txc/network";
 import { copySensitive } from "@/lib/txc/clipboard";
-import { remainingLockMs, recordFailure, recordSuccess } from "@/lib/txc/throttle";
+import { recordFailure, recordSuccess, remainingLockMs } from "@/lib/txc/throttle";
+
 
 type Stage = "boot" | "unlock" | "create" | "import" | "wallet";
 
@@ -58,6 +61,12 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
       list.push(await deriveAccount(vault.mnemonic, i));
     }
   }
+  for (const s of vault.extraSeeds ?? []) {
+    for (let i = 0; i < Math.max(1, s.derivedCount); i++) {
+      const acct = await deriveAccount(s.mnemonic, i);
+      list.push({ ...acct, label: s.label ? `${s.label} #${i + 1}` : acct.label });
+    }
+  }
   for (const imp of vault.imported ?? []) {
     try {
       list.push(await importWif(imp.wif, imp.label));
@@ -67,6 +76,7 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
   }
   return list;
 }
+
 
 export function Wallet() {
   const [stage, setStage] = useState<Stage>("boot");
@@ -103,13 +113,48 @@ export function Wallet() {
     const updated: VaultPayload = { ...v, derivedCount: nextIdx + 1 };
     const newBlob = await encryptJson(updated, passphrase);
     saveVault(newBlob);
-    // Scrub the decrypted mnemonic from our local var.
     (updated as { mnemonic?: string }).mnemonic = undefined;
     (v as { mnemonic?: string }).mnemonic = undefined;
     setSession((s) =>
       s ? { ...s, accounts: [...s.accounts, newAcct], derivedCount: nextIdx + 1 } : s,
     );
   };
+
+  // Import another seed phrase OR WIF private key into the existing vault.
+  const importMore = async (passphrase: string, value: string, label?: string): Promise<void> => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, passphrase);
+    const text = value.trim();
+    if (!text) throw new Error("Empty value");
+
+    const updated: VaultPayload = { ...v };
+    const newAccounts: AccountKey[] = [];
+
+    if (text.split(/\s+/).length >= 12) {
+      const ok = await validateMnemonic(text);
+      if (!ok) throw new Error("Invalid BIP39 mnemonic");
+      const existing = updated.extraSeeds ?? [];
+      const entry = { mnemonic: text, label: label?.trim() || `Seed ${existing.length + 2}`, derivedCount: 1 };
+      updated.extraSeeds = [...existing, entry];
+      const acct = await deriveAccount(text, 0);
+      newAccounts.push({ ...acct, label: `${entry.label} #1` });
+    } else {
+      const acct = await importWif(text, label?.trim() || undefined);
+      updated.imported = [...(updated.imported ?? []), { wif: text, label: acct.label }];
+      newAccounts.push(acct);
+    }
+
+    const newBlob = await encryptJson(updated, passphrase);
+    saveVault(newBlob);
+    (updated as { mnemonic?: string }).mnemonic = undefined;
+    (v as { mnemonic?: string }).mnemonic = undefined;
+    setSession((s) =>
+      s ? { ...s, accounts: [...s.accounts, ...newAccounts], hasMnemonic: s.hasMnemonic || Boolean(updated.mnemonic) } : s,
+    );
+  };
+
+
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -158,7 +203,9 @@ export function Wallet() {
           <WalletScreen
             session={session}
             onAddDerived={addDerivedAccount}
+            onImportMore={importMore}
           />
+
         )}
       </main>
 
@@ -451,15 +498,25 @@ function CreateOrImportScreen({
 function WalletScreen({
   session,
   onAddDerived,
+  onImportMore,
 }: {
   session: WalletSession;
   onAddDerived: (passphrase: string) => Promise<void>;
+  onImportMore: (passphrase: string, value: string, label?: string) => Promise<void>;
 }) {
   const { accounts, hasMnemonic } = session;
   const [activeIdx, setActiveIdx] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
   const [addPass, setAddPass] = useState("");
   const [addBusy, setAddBusy] = useState(false);
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [impPass, setImpPass] = useState("");
+  const [impValue, setImpValue] = useState("");
+  const [impLabel, setImpLabel] = useState("");
+  const [impBusy, setImpBusy] = useState(false);
+
+  const [mobileListOpen, setMobileListOpen] = useState(false);
 
   useEffect(() => {
     setActiveIdx((idx) => Math.min(idx, Math.max(0, accounts.length - 1)));
@@ -479,6 +536,20 @@ function WalletScreen({
     }
   };
 
+  const handleImport = async () => {
+    setImpBusy(true);
+    try {
+      await onImportMore(impPass, impValue, impLabel || undefined);
+      toast.success("Imported");
+      setImportOpen(false);
+      setImpPass(""); setImpValue(""); setImpLabel("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Import failed");
+    } finally {
+      setImpBusy(false);
+    }
+  };
+
   if (accounts.length === 0) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
@@ -489,67 +560,128 @@ function WalletScreen({
 
   const active = accounts[activeIdx];
 
-  return (
-    <div className="grid gap-6 md:grid-cols-[260px_1fr]">
-      <aside className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Accounts</h2>
+  const accountList = (
+    <div className="space-y-1">
+      {accounts.map((a, i) => (
+        <button
+          key={a.address + i}
+          onClick={() => { setActiveIdx(i); setMobileListOpen(false); }}
+          className={`w-full rounded-md border px-3 py-2 text-left transition ${
+            i === activeIdx
+              ? "border-primary bg-primary/5"
+              : "border-border hover:border-foreground/30"
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium truncate">{a.label}</span>
+            {a.index === -1 && <Badge variant="secondary" className="ml-2 shrink-0">WIF</Badge>}
+          </div>
+          <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+            {a.address}
+          </div>
+        </button>
+      ))}
+    </div>
+  );
+
+  const sidebarControls = (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Accounts ({accounts.length})</h2>
+        <div className="flex items-center gap-1">
           {hasMnemonic && (
-            <Button size="sm" variant="ghost" onClick={() => setAddOpen((o) => !o)}>
+            <Button size="sm" variant="ghost" title="Derive next account from seed" onClick={() => { setAddOpen((o) => !o); setImportOpen(false); }}>
               <Plus className="h-4 w-4" />
             </Button>
           )}
+          <Button size="sm" variant="ghost" title="Import another seed or WIF" onClick={() => { setImportOpen((o) => !o); setAddOpen(false); }}>
+            <KeyRound className="h-4 w-4" />
+          </Button>
         </div>
-        {addOpen && (
-          <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
-            <Label htmlFor="addpass" className="text-xs">Re-enter passphrase</Label>
-            <Input
-              id="addpass"
-              type="password"
-              value={addPass}
-              onChange={(e) => setAddPass(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addPass && handleAdd()}
-              autoFocus
-            />
-            <div className="flex gap-2">
-              <Button size="sm" className="flex-1" disabled={addBusy || !addPass} onClick={handleAdd}>
-                {addBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Add
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => { setAddOpen(false); setAddPass(""); }}>
-                Cancel
-              </Button>
-            </div>
+      </div>
+      {addOpen && (
+        <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+          <Label htmlFor="addpass" className="text-xs">Re-enter passphrase to derive next account</Label>
+          <Input
+            id="addpass"
+            type="password"
+            value={addPass}
+            onChange={(e) => setAddPass(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && addPass && handleAdd()}
+            autoFocus
+          />
+          <div className="flex gap-2">
+            <Button size="sm" className="flex-1" disabled={addBusy || !addPass} onClick={handleAdd}>
+              {addBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Derive
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => { setAddOpen(false); setAddPass(""); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {importOpen && (
+        <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+          <Label className="text-xs">Import another seed phrase or WIF</Label>
+          <Textarea
+            rows={3}
+            placeholder="12/24 words OR a single WIF key"
+            value={impValue}
+            onChange={(e) => setImpValue(e.target.value)}
+            className="font-mono text-xs"
+          />
+          <Input
+            placeholder="Label (optional)"
+            value={impLabel}
+            onChange={(e) => setImpLabel(e.target.value)}
+          />
+          <Input
+            type="password"
+            placeholder="Vault passphrase"
+            value={impPass}
+            onChange={(e) => setImpPass(e.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button size="sm" className="flex-1" disabled={impBusy || !impPass || !impValue} onClick={handleImport}>
+              {impBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Import
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => { setImportOpen(false); setImpPass(""); setImpValue(""); setImpLabel(""); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {accountList}
+    </div>
+  );
+
+  return (
+    <div className="grid gap-6 md:grid-cols-[260px_1fr]">
+      {/* Mobile: collapsible account switcher */}
+      <div className="md:hidden">
+        <button
+          className="flex w-full items-center justify-between rounded-md border border-border bg-card px-3 py-3"
+          onClick={() => setMobileListOpen((o) => !o)}
+        >
+          <div className="min-w-0 text-left">
+            <div className="text-xs text-muted-foreground">Active account</div>
+            <div className="truncate text-sm font-medium">{active.label}</div>
+            <div className="truncate font-mono text-[11px] text-muted-foreground">{active.address}</div>
+          </div>
+          <ChevronDown className={`h-4 w-4 shrink-0 transition ${mobileListOpen ? "rotate-180" : ""}`} />
+        </button>
+        {mobileListOpen && (
+          <div className="mt-2 rounded-md border border-border bg-card p-3">
+            {sidebarControls}
           </div>
         )}
-        <div className="space-y-1">
-          {accounts.map((a, i) => (
-            <button
-              key={a.address}
-              onClick={() => setActiveIdx(i)}
-              className={`w-full rounded-md border px-3 py-2 text-left transition ${
-                i === activeIdx
-                  ? "border-primary bg-primary/5"
-                  : "border-border hover:border-foreground/30"
-              }`}
-            >
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium">{a.label}</span>
-                {a.index === -1 && <Badge variant="secondary">WIF</Badge>}
-              </div>
-              <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                {a.address}
-              </div>
-            </button>
-          ))}
-        </div>
-      </aside>
+      </div>
+      {/* Desktop sidebar */}
+      <aside className="hidden md:block">{sidebarControls}</aside>
 
-      <section>
+      <section className="min-w-0">
         <AccountPanel key={active.address} account={active} />
       </section>
     </div>
   );
 }
+
 
 
 /* ───────────────────────── Account panel ───────────────────────── */
@@ -605,10 +737,11 @@ function AccountPanel({ account }: { account: AccountKey }) {
       </Card>
 
       <Tabs defaultValue="receive">
-        <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="receive"><QrCode className="mr-1 h-4 w-4" /> Receive</TabsTrigger>
-          <TabsTrigger value="send"><Send className="mr-1 h-4 w-4" /> Send</TabsTrigger>
-          <TabsTrigger value="history">History</TabsTrigger>
+        <TabsList className="grid w-full grid-cols-4">
+          <TabsTrigger value="receive"><QrCode className="mr-1 h-4 w-4" /><span className="hidden sm:inline">Receive</span></TabsTrigger>
+          <TabsTrigger value="send"><Send className="mr-1 h-4 w-4" /><span className="hidden sm:inline">Send</span></TabsTrigger>
+          <TabsTrigger value="sign"><FileSignature className="mr-1 h-4 w-4" /><span className="hidden sm:inline">Sign</span></TabsTrigger>
+          <TabsTrigger value="history"><span className="hidden sm:inline">History</span><span className="sm:hidden">Hist</span></TabsTrigger>
         </TabsList>
 
         <TabsContent value="receive" className="pt-4">
@@ -620,6 +753,9 @@ function AccountPanel({ account }: { account: AccountKey }) {
             balance={balance?.confirmed ?? 0}
             onSent={refresh}
           />
+        </TabsContent>
+        <TabsContent value="sign" className="pt-4">
+          <SignPanel account={account} />
         </TabsContent>
         <TabsContent value="history" className="pt-4">
           <HistoryList address={account.address} txs={txs} />
@@ -643,10 +779,10 @@ function ReceivePanel({ address }: { address: string }) {
         ) : (
           <div className="h-[256px] w-[256px] animate-pulse rounded-md bg-muted" />
         )}
-        <div className="w-full break-all rounded-md bg-muted/40 p-3 text-center font-mono text-sm">
+        <div className="w-full break-all rounded-md bg-muted/40 p-3 text-center font-mono text-xs sm:text-sm">
           {address}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -668,6 +804,50 @@ function ReceivePanel({ address }: { address: string }) {
   );
 }
 
+/* ───────────────────────── Send (wizard + command) ───────────────────────── */
+
+interface Recipient { address: string; amount: string }
+
+function parseCommand(text: string): { address: string; amountSats: number }[] {
+  const trimmed = text.trim();
+  if (!trimmed) throw new Error("Empty command");
+
+  // JSON object: { "addr": amount, ... }
+  if (trimmed.startsWith("{")) {
+    const obj = JSON.parse(trimmed) as Record<string, number | string>;
+    return Object.entries(obj).map(([address, amt]) => ({
+      address: address.trim(),
+      amountSats: txcToSats(String(amt)),
+    }));
+  }
+
+  // Strip optional leading verb (send/sendtoaddress/sendmany)
+  const tokens = trimmed.split(/\s+/);
+  if (/^(send|sendtoaddress|sendmany)$/i.test(tokens[0])) tokens.shift();
+
+  // Multi-line: each non-empty line = "addr amount"
+  if (trimmed.includes("\n")) {
+    return trimmed
+      .split(/\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const parts = line.split(/\s+/);
+        if (/^(send|sendtoaddress|sendmany)$/i.test(parts[0])) parts.shift();
+        if (parts.length < 2) throw new Error(`Bad line: "${line}"`);
+        return { address: parts[0], amountSats: txcToSats(parts[1]) };
+      });
+  }
+
+  // Flat token stream: addr1 amt1 addr2 amt2 ...
+  if (tokens.length % 2 !== 0) throw new Error("Expected pairs of <address> <amount>");
+  const out: { address: string; amountSats: number }[] = [];
+  for (let i = 0; i < tokens.length; i += 2) {
+    out.push({ address: tokens[i], amountSats: txcToSats(tokens[i + 1]) });
+  }
+  return out;
+}
+
 function SendPanel({
   account,
   balance,
@@ -677,11 +857,12 @@ function SendPanel({
   balance: number;
   onSent: () => void;
 }) {
-  const [to, setTo] = useState("");
-  const [amount, setAmount] = useState("");
+  const [mode, setMode] = useState<"wizard" | "command">("wizard");
+  const [recipients, setRecipients] = useState<Recipient[]>([{ address: "", amount: "" }]);
+  const [command, setCommand] = useState("");
   const [feeRate, setFeeRate] = useState(TXC_DEFAULT_FEE_RATE);
   const [busy, setBusy] = useState(false);
-  const [scanning, setScanning] = useState(false);
+  const [scanningIdx, setScanningIdx] = useState<number | null>(null);
   const [confirmedUtxos, setConfirmedUtxos] = useState<Utxo[]>([]);
 
   useEffect(() => {
@@ -705,70 +886,73 @@ function SendPanel({
     };
   }, [account.address]);
 
+  const totalForRecipients = (outs: { amountSats: number }[]) =>
+    outs.reduce((s, o) => s + o.amountSats, 0);
+
+  const buildOutputs = async (): Promise<{ address: string; amountSats: number }[]> => {
+    if (mode === "command") {
+      return parseCommand(command);
+    }
+    const out: { address: string; amountSats: number }[] = [];
+    for (const r of recipients) {
+      if (!r.address.trim() || !r.amount.trim()) throw new Error("Fill all recipient rows");
+      out.push({ address: r.address.trim(), amountSats: txcToSats(r.amount) });
+    }
+    return out;
+  };
+
   const send = async () => {
     setBusy(true);
     try {
-      const okAddr = await validateTxcAddress(to);
-      if (!okAddr) {
-        toast.error("Invalid TEXITcoin address");
-        return;
+      const outputs = await buildOutputs();
+      if (outputs.length === 0) throw new Error("No recipients");
+
+      // Validate addresses + dust
+      for (const o of outputs) {
+        const ok = await validateTxcAddress(o.address);
+        if (!ok) throw new Error(`Invalid address: ${o.address}`);
+        if (o.amountSats < TXC_DUST_SATS) {
+          throw new Error(`Amount below dust (${satsToTxc(TXC_DUST_SATS)} TXC): ${o.address}`);
+        }
       }
-      let amountSats: number;
-      try {
-        amountSats = txcToSats(amount);
-      } catch {
-        toast.error("Invalid amount");
-        return;
-      }
-      if (amountSats < TXC_DUST_SATS) {
-        toast.error(`Amount below dust threshold (${satsToTxc(TXC_DUST_SATS)} TXC)`);
-        return;
-      }
-      if (amountSats > balance) {
-        toast.error("Amount exceeds confirmed balance");
-        return;
-      }
+
+      const sendTotal = totalForRecipients(outputs);
+      if (sendTotal > balance) throw new Error("Total exceeds confirmed balance");
+
       const utxos = await esplora.addressUtxos(account.address);
       const confirmed = utxos.filter((u) => u.status.confirmed);
-      if (confirmed.length === 0) {
-        toast.error("No confirmed UTXOs available");
-        return;
-      }
+      if (confirmed.length === 0) throw new Error("No confirmed UTXOs available");
+
       // largest-first coin selection
       confirmed.sort((a, b) => b.value - a.value);
       const selected: typeof confirmed = [];
       let total = 0;
-      const target = amountSats;
       let satisfied = false;
       for (const u of confirmed) {
         selected.push(u);
         total += u.value;
-        const estFee = (10 + 148 * selected.length + 68) * feeRate;
-        if (total >= target + estFee) {
-          satisfied = true;
-          break;
-        }
+        const estFee = (10 + 148 * selected.length + 34 * (outputs.length + 1)) * feeRate;
+        if (total >= sendTotal + estFee) { satisfied = true; break; }
       }
       if (!satisfied) {
-        const estFee = (10 + 148 * selected.length + 68) * feeRate;
-        const shortBy = target + estFee - total;
-        toast.error(
-          `Insufficient funds after fees — short by ~${satsToTxc(shortBy)} TXC. Try a lower amount or fee rate.`,
-        );
-        return;
+        const estFee = (10 + 148 * selected.length + 34 * (outputs.length + 1)) * feeRate;
+        const shortBy = sendTotal + estFee - total;
+        throw new Error(`Insufficient funds after fees — short by ~${satsToTxc(shortBy)} TXC.`);
       }
+
       const { hex, feeSats } = await buildAndSign({
         account,
         utxos: selected,
-        toAddress: to.trim(),
-        amountSats,
+        outputs,
         feeRate,
       });
+
+      const summary = outputs
+        .map((o) => `  ${satsToTxc(o.amountSats)} TXC → ${o.address}`)
+        .join("\n");
       if (
         !confirm(
-          `Send ${satsToTxc(amountSats)} TXC to\n${to.trim()}\n\nNetwork fee: ${satsToTxc(
-            feeSats,
-          )} TXC (${feeRate} sat/vB)\n\nProceed?`,
+          `Send ${outputs.length} output${outputs.length > 1 ? "s" : ""}:\n${summary}\n\nTotal: ${satsToTxc(sendTotal)} TXC\nNetwork fee: ${satsToTxc(feeSats)} TXC (${feeRate} sat/vB)\n\nProceed?`,
         )
       ) {
         return;
@@ -781,8 +965,8 @@ function SendPanel({
           onClick: () => window.open(TXC_EXPLORER_TX(txid), "_blank"),
         },
       });
-      setTo("");
-      setAmount("");
+      setRecipients([{ address: "", amount: "" }]);
+      setCommand("");
       onSent();
     } catch (e) {
       console.error(e);
@@ -792,69 +976,129 @@ function SendPanel({
     }
   };
 
+  const updateRecipient = (i: number, patch: Partial<Recipient>) => {
+    setRecipients((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
+  };
 
   return (
     <Card>
       <CardContent className="space-y-4 pt-6">
-        <div>
-          <Label htmlFor="to">Recipient address</Label>
-          <div className="flex gap-2">
-            <Input
-              id="to"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              placeholder="T…"
-              className="font-mono"
-            />
-            <Button variant="outline" size="icon" onClick={() => setScanning((s) => !s)}>
-              <ScanLine className="h-4 w-4" />
-            </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-md border border-border p-1 text-xs">
+            <button
+              className={`rounded px-3 py-1 ${mode === "wizard" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+              onClick={() => setMode("wizard")}
+            >Wizard</button>
+            <button
+              className={`rounded px-3 py-1 ${mode === "command" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+              onClick={() => setMode("command")}
+            ><Terminal className="-mt-0.5 mr-1 inline h-3 w-3" />Command</button>
           </div>
-          {scanning && (
-            <div className="mt-2 overflow-hidden rounded-md border border-border">
-              <Scanner
-                onScan={(results) => {
-                  const text = results[0]?.rawValue;
-                  if (text) {
-                    setTo(text.replace(/^texitcoin:/i, "").split("?")[0]);
-                    setScanning(false);
-                  }
-                }}
-                onError={() => setScanning(false)}
-                constraints={{ facingMode: "environment" }}
-              />
-            </div>
-          )}
-        </div>
-        <div>
-          <Label htmlFor="amt">Amount (TXC)</Label>
-          <div className="flex gap-2">
-            <Input
-              id="amt"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="0.0"
-              inputMode="decimal"
-            />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                // Spend ALL confirmed UTXOs, so fee covers all inputs + 1 output.
-                const numInputs = Math.max(1, confirmedUtxos.length);
-                const estFee = (10 + 148 * numInputs + 34) * feeRate;
-                const max = Math.max(0, balance - estFee);
-                setAmount(satsToTxc(max));
-              }}
-              disabled={confirmedUtxos.length === 0}
-            >
-              Max
-            </Button>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Available: {satsToTxc(balance)} TXC
+          <p className="text-xs text-muted-foreground">
+            Available: <span className="font-medium text-foreground">{satsToTxc(balance)} TXC</span>
           </p>
         </div>
+
+        {mode === "wizard" && (
+          <div className="space-y-3">
+            {recipients.map((r, i) => (
+              <div key={i} className="rounded-md border border-border bg-muted/20 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs">Recipient {i + 1}</Label>
+                  {recipients.length > 1 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => setRecipients((rs) => rs.filter((_, idx) => idx !== i))}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    value={r.address}
+                    onChange={(e) => updateRecipient(i, { address: e.target.value })}
+                    placeholder="T…"
+                    className="font-mono text-xs sm:text-sm"
+                  />
+                  <Button variant="outline" size="icon" onClick={() => setScanningIdx(scanningIdx === i ? null : i)}>
+                    <ScanLine className="h-4 w-4" />
+                  </Button>
+                </div>
+                {scanningIdx === i && (
+                  <div className="overflow-hidden rounded-md border border-border">
+                    <Scanner
+                      onScan={(results) => {
+                        const text = results[0]?.rawValue;
+                        if (text) {
+                          updateRecipient(i, { address: text.replace(/^texitcoin:/i, "").split("?")[0] });
+                          setScanningIdx(null);
+                        }
+                      }}
+                      onError={() => setScanningIdx(null)}
+                      constraints={{ facingMode: "environment" }}
+                    />
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <Input
+                    value={r.amount}
+                    onChange={(e) => updateRecipient(i, { amount: e.target.value })}
+                    placeholder="0.0 TXC"
+                    inputMode="decimal"
+                  />
+                  {i === recipients.length - 1 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        const numInputs = Math.max(1, confirmedUtxos.length);
+                        const otherSats = recipients.reduce((s, x, idx) => {
+                          if (idx === i) return s;
+                          try { return s + txcToSats(x.amount || "0"); } catch { return s; }
+                        }, 0);
+                        const estFee = (10 + 148 * numInputs + 34 * (recipients.length + 1)) * feeRate;
+                        const max = Math.max(0, balance - estFee - otherSats);
+                        updateRecipient(i, { amount: satsToTxc(max) });
+                      }}
+                      disabled={confirmedUtxos.length === 0}
+                    >
+                      Max
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setRecipients((rs) => [...rs, { address: "", amount: "" }])}
+              className="w-full"
+            >
+              <Plus className="mr-1 h-4 w-4" /> Add recipient
+            </Button>
+          </div>
+        )}
+
+        {mode === "command" && (
+          <div className="space-y-2">
+            <Label htmlFor="cmd" className="text-xs">Command</Label>
+            <Textarea
+              id="cmd"
+              rows={6}
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+              className="font-mono text-xs sm:text-sm"
+              placeholder={`Examples:\n\nsend T... 1.25\n\nsendmany T...A 0.5 T...B 0.25 T...C 0.1\n\n{ "T...A": 0.5, "T...B": 0.25 }\n\n# or one per line:\nT...A 0.5\nT...B 0.25`}
+            />
+            <p className="text-xs text-muted-foreground">
+              Verbs <code>send</code> / <code>sendmany</code> are optional. Amounts are in TXC.
+            </p>
+          </div>
+        )}
+
         <div>
           <Label htmlFor="fee">Fee rate (sat/vB)</Label>
           <Input
@@ -865,7 +1109,7 @@ function SendPanel({
             onChange={(e) => setFeeRate(Math.max(1, Number(e.target.value) || 1))}
           />
         </div>
-        <Button className="w-full" onClick={send} disabled={busy || !to || !amount}>
+        <Button className="w-full" onClick={send} disabled={busy}>
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           <Send className="mr-2 h-4 w-4" /> Send
         </Button>
@@ -873,6 +1117,132 @@ function SendPanel({
     </Card>
   );
 }
+
+/* ───────────────────────── Sign / Verify ───────────────────────── */
+
+function SignPanel({ account }: { account: AccountKey }) {
+  const [tab, setTab] = useState<"sign" | "verify">("sign");
+
+  // Sign state
+  const [signMsg, setSignMsg] = useState("");
+  const [signature, setSignature] = useState("");
+  const [signBusy, setSignBusy] = useState(false);
+
+  // Verify state
+  const [vAddr, setVAddr] = useState(account.address);
+  const [vMsg, setVMsg] = useState("");
+  const [vSig, setVSig] = useState("");
+  const [vResult, setVResult] = useState<null | "ok" | "bad">(null);
+  const [vBusy, setVBusy] = useState(false);
+
+  const doSign = async () => {
+    setSignBusy(true);
+    try {
+      if (!signMsg) throw new Error("Enter a message");
+      const sig = await signMessage(account, signMsg);
+      setSignature(sig);
+      toast.success("Message signed");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Sign failed");
+    } finally {
+      setSignBusy(false);
+    }
+  };
+
+  const doVerify = async () => {
+    setVBusy(true);
+    setVResult(null);
+    try {
+      const ok = await verifyMessage(vAddr, vMsg, vSig);
+      setVResult(ok ? "ok" : "bad");
+    } catch {
+      setVResult("bad");
+    } finally {
+      setVBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardContent className="space-y-4 pt-6">
+        <div className="inline-flex rounded-md border border-border p-1 text-xs">
+          <button
+            className={`rounded px-3 py-1 ${tab === "sign" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+            onClick={() => setTab("sign")}
+          >Sign</button>
+          <button
+            className={`rounded px-3 py-1 ${tab === "verify" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+            onClick={() => setTab("verify")}
+          >Verify</button>
+        </div>
+
+        {tab === "sign" ? (
+          <>
+            <div>
+              <Label className="text-xs">Signing address</Label>
+              <div className="break-all rounded-md bg-muted/40 p-2 font-mono text-xs">{account.address}</div>
+            </div>
+            <div>
+              <Label htmlFor="msg">Message</Label>
+              <Textarea id="msg" rows={4} value={signMsg} onChange={(e) => setSignMsg(e.target.value)} />
+            </div>
+            <Button className="w-full" onClick={doSign} disabled={signBusy || !signMsg}>
+              {signBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              <FileSignature className="mr-2 h-4 w-4" /> Sign message
+            </Button>
+            {signature && (
+              <div>
+                <Label className="text-xs">Signature (base64, BTC-compatible)</Label>
+                <div className="break-all rounded-md bg-muted/40 p-2 font-mono text-xs">{signature}</div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(signature);
+                    toast.success("Signature copied");
+                  }}
+                >
+                  <Copy className="mr-1 h-4 w-4" /> Copy signature
+                </Button>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <div>
+              <Label htmlFor="vaddr">Address</Label>
+              <Input id="vaddr" value={vAddr} onChange={(e) => setVAddr(e.target.value)} className="font-mono text-xs sm:text-sm" />
+            </div>
+            <div>
+              <Label htmlFor="vmsg">Message</Label>
+              <Textarea id="vmsg" rows={3} value={vMsg} onChange={(e) => setVMsg(e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="vsig">Signature</Label>
+              <Textarea id="vsig" rows={2} value={vSig} onChange={(e) => setVSig(e.target.value)} className="font-mono text-xs" />
+            </div>
+            <Button className="w-full" onClick={doVerify} disabled={vBusy || !vAddr || !vMsg || !vSig}>
+              {vBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Verify
+            </Button>
+            {vResult === "ok" && (
+              <div className="rounded-md border border-primary/50 bg-primary/10 px-3 py-2 text-sm text-primary">
+                ✓ Valid signature for this address
+              </div>
+            )}
+            {vResult === "bad" && (
+              <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                ✗ Signature does NOT match this address
+              </div>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 
 function HistoryList({ address, txs }: { address: string; txs: Tx[] | null }) {
   if (!txs) {
