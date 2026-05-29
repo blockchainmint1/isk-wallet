@@ -36,11 +36,17 @@ function hexToBytes(hex: string): Uint8Array {
 }
 
 /**
- * The legacy site stores ciphertexts as: base64( hex(cipherBytes) ).
- * Decode the base64, then if the result is an even-length hex string, hex-decode it.
+ * Legacy ciphertexts are stored in one of two forms:
+ *   - Outer file: base64( hex(cipherBytes) )
+ *   - Inner WIF:  hex(cipherBytes)
+ * Detect which and return raw bytes.
  */
 function decodeCipher(s: string): Uint8Array {
-  const b64 = b64decode(s.trim());
+  const clean = s.trim();
+  if (/^[0-9a-fA-F]+$/.test(clean) && clean.length % 2 === 0) {
+    return hexToBytes(clean);
+  }
+  const b64 = b64decode(clean);
   const asText = new TextDecoder().decode(b64);
   if (/^[0-9a-fA-F]+$/.test(asText) && asText.length % 2 === 0) {
     return hexToBytes(asText);
