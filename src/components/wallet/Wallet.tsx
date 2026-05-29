@@ -768,6 +768,7 @@ function WalletScreen({
         onOpenChange={setSweepOpen}
         destination={accounts[0].address}
         destinationLabel={accounts[0].label}
+        onImportWifBulk={onImportWifBulk}
       />
     </div>
   );
