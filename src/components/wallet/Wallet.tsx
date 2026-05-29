@@ -719,6 +719,13 @@ function WalletScreen({
       <section className="min-w-0">
         <AccountPanel key={active.address} account={active} />
       </section>
+
+      <SweepDialog
+        open={sweepOpen}
+        onOpenChange={setSweepOpen}
+        destination={accounts[0].address}
+        destinationLabel={accounts[0].label}
+      />
     </div>
   );
 }
