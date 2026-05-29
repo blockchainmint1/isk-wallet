@@ -176,6 +176,46 @@ export function Wallet() {
     );
   };
 
+  // Bulk-import a list of WIFs (e.g. from a legacy backup sweep) into the vault.
+  // Skips WIFs whose address is already present. Returns how many were added.
+  const importWifBulk = async (
+    passphrase: string,
+    items: { wif: string; label?: string }[],
+  ): Promise<number> => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, passphrase);
+    const importedList: NonNullable<VaultPayload["imported"]> = [...(v.imported ?? [])];
+    const updated: VaultPayload = { ...v, imported: importedList };
+    const existingWifs = new Set(importedList.map((i) => i.wif));
+    const newAccounts: AccountKey[] = [];
+    let added = 0;
+    for (const it of items) {
+      const wif = it.wif.trim();
+      if (!wif || existingWifs.has(wif)) continue;
+      try {
+        const acct = await importWif(wif, it.label?.trim() || undefined);
+        if (session?.accounts.some((a) => a.address === acct.address)) continue;
+        importedList.push({ wif, label: acct.label });
+        existingWifs.add(wif);
+        newAccounts.push(acct);
+        added += 1;
+      } catch (e) {
+        devError("Bulk import skip:", e);
+      }
+    }
+    if (added === 0) {
+      (v as { mnemonic?: string }).mnemonic = undefined;
+      return 0;
+    }
+    const newBlob = await encryptJson(updated, passphrase);
+    saveVault(newBlob);
+    (updated as { mnemonic?: string }).mnemonic = undefined;
+    (v as { mnemonic?: string }).mnemonic = undefined;
+    setSession((s) => (s ? { ...s, accounts: [...s.accounts, ...newAccounts] } : s));
+    return added;
+  };
+
 
 
   return (
@@ -241,6 +281,7 @@ export function Wallet() {
             session={session}
             onAddDerived={addDerivedAccount}
             onImportMore={importMore}
+            onImportWifBulk={importWifBulk}
           />
 
         )}
@@ -536,10 +577,12 @@ function WalletScreen({
   session,
   onAddDerived,
   onImportMore,
+  onImportWifBulk,
 }: {
   session: WalletSession;
   onAddDerived: (passphrase: string) => Promise<void>;
   onImportMore: (passphrase: string, value: string, label?: string) => Promise<void>;
+  onImportWifBulk: (passphrase: string, items: { wif: string; label?: string }[]) => Promise<number>;
 }) {
   const { accounts, hasMnemonic } = session;
   const [activeIdx, setActiveIdx] = useState(0);
@@ -725,6 +768,7 @@ function WalletScreen({
         onOpenChange={setSweepOpen}
         destination={accounts[0].address}
         destinationLabel={accounts[0].label}
+        onImportWifBulk={onImportWifBulk}
       />
     </div>
   );
@@ -1386,12 +1430,17 @@ function SweepDialog({
   onOpenChange,
   destination,
   destinationLabel,
+  onImportWifBulk,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   destination: string;
   destinationLabel: string;
+  onImportWifBulk: (passphrase: string, items: { wif: string; label?: string }[]) => Promise<number>;
 }) {
+  const [importPass, setImportPass] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+  const [importedCount, setImportedCount] = useState<number | null>(null);
   const [step, setStep] = useState<"upload" | "scanning" | "review" | "broadcasting" | "done">("upload");
   const [backupText, setBackupText] = useState("");
   const [password, setPassword] = useState("");
@@ -1407,6 +1456,31 @@ function SweepDialog({
     setScanned([]);
     setProgress("");
     setTxid("");
+    setImportPass("");
+    setImportedCount(null);
+  };
+
+  const handleImportAll = async () => {
+    const usable = scanned.filter((k) => !k.error && k.account);
+    if (usable.length === 0) {
+      toast.error("No keys to import");
+      return;
+    }
+    setImportBusy(true);
+    try {
+      const n = await onImportWifBulk(
+        importPass,
+        usable.map((k) => ({ wif: k.wif, label: `Legacy ${k.account.address.slice(0, 6)}…` })),
+      );
+      setImportedCount(n);
+      if (n === 0) toast.message("All keys were already in your wallet");
+      else toast.success(`Imported ${n} key${n === 1 ? "" : "s"} into wallet`);
+      setImportPass("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Import failed");
+    } finally {
+      setImportBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -1576,6 +1650,31 @@ function SweepDialog({
               Funds will be sent to <span className="break-all font-mono">{destination}</span>
             </div>
 
+            <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+              <div className="text-xs font-medium">
+                Also import these {scanned.filter((k) => !k.error).length} key{scanned.filter((k) => !k.error).length === 1 ? "" : "s"} into your wallet
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Keeps the private keys so you can still sign messages from those addresses after the old site is gone.
+              </p>
+              {importedCount !== null ? (
+                <div className="text-xs text-primary">Imported {importedCount} key{importedCount === 1 ? "" : "s"}.</div>
+              ) : (
+                <div className="flex gap-2">
+                  <Input
+                    type="password"
+                    placeholder="Vault passphrase"
+                    value={importPass}
+                    onChange={(e) => setImportPass(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                  <Button size="sm" variant="outline" disabled={importBusy || !importPass} onClick={handleImportAll}>
+                    {importBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Import keys
+                  </Button>
+                </div>
+              )}
+            </div>
+
             <DialogFooter>
               <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
               <Button onClick={sweep} disabled={fundedKeys.length === 0 || estSend <= 546}>
@@ -1597,6 +1696,31 @@ function SweepDialog({
             <div className="rounded-md border border-border bg-muted/30 p-3 text-sm">
               <div className="font-medium">Sweep broadcast</div>
               <div className="mt-1 break-all font-mono text-xs">{txid}</div>
+            </div>
+
+            <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+              <div className="text-xs font-medium">
+                Import {scanned.filter((k) => !k.error).length} swept key{scanned.filter((k) => !k.error).length === 1 ? "" : "s"} into your wallet
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Addresses are now empty, but keeping the keys lets you sign messages from them later.
+              </p>
+              {importedCount !== null ? (
+                <div className="text-xs text-primary">Imported {importedCount} key{importedCount === 1 ? "" : "s"}.</div>
+              ) : (
+                <div className="flex gap-2">
+                  <Input
+                    type="password"
+                    placeholder="Vault passphrase"
+                    value={importPass}
+                    onChange={(e) => setImportPass(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                  <Button size="sm" variant="outline" disabled={importBusy || !importPass} onClick={handleImportAll}>
+                    {importBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Import
+                  </Button>
+                </div>
+              )}
             </div>
             <DialogFooter>
               <Button variant="outline" asChild>
