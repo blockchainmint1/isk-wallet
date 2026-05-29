@@ -1,6 +1,6 @@
 // TEXITcoin network parameters (Litecoin-fork, Scrypt PoW).
 // Confirmed: P2PKH 0x42 (T...), SLIP-44 696969, message prefix.
-// Derived/assumed: WIF 0xC2, P2SH 0x32, BIP32 = Bitcoin defaults.
+// Confirmed: WIF 0xC1 (legacy V... private keys), P2SH 0x32, BIP32 = Bitcoin defaults.
 // All chain calls hit the Esplora-compatible API at mempool.texitcoin.org.
 export const TXC_NETWORK = {
   messagePrefix: "Texitcoin Signed Message:\n",
@@ -11,7 +11,7 @@ export const TXC_NETWORK = {
   },
   pubKeyHash: 0x42,
   scriptHash: 0x32,
-  wif: 0xc2,
+  wif: 0xc1,
 } as const;
 
 export const TXC_COIN_TYPE = 696969;
