@@ -1697,6 +1697,30 @@ function SweepDialog({
               <div className="font-medium">Sweep broadcast</div>
               <div className="mt-1 break-all font-mono text-xs">{txid}</div>
             </div>
+
+            <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+              <div className="text-xs font-medium">
+                Import {scanned.filter((k) => !k.error).length} swept key{scanned.filter((k) => !k.error).length === 1 ? "" : "s"} into your wallet
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Addresses are now empty, but keeping the keys lets you sign messages from them later.
+              </p>
+              {importedCount !== null ? (
+                <div className="text-xs text-primary">Imported {importedCount} key{importedCount === 1 ? "" : "s"}.</div>
+              ) : (
+                <div className="flex gap-2">
+                  <Input
+                    type="password"
+                    placeholder="Vault passphrase"
+                    value={importPass}
+                    onChange={(e) => setImportPass(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                  <Button size="sm" variant="outline" disabled={importBusy || !importPass} onClick={handleImportAll}>
+                    {importBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Import
+                  </Button>
+                </div>
+              )}
             <DialogFooter>
               <Button variant="outline" asChild>
                 <a href={TXC_EXPLORER_TX(txid)} target="_blank" rel="noreferrer">
