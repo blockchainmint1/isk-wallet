@@ -710,8 +710,28 @@ function AccountPanel({ account }: { account: AccountKey }) {
 
   useEffect(() => {
     refresh();
-    const i = setInterval(refresh, 15_000);
-    return () => clearInterval(i);
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      // Slow down to 2min when tab is hidden to avoid rate limits.
+      const delay = typeof document !== "undefined" && document.hidden ? 120_000 : 30_000;
+      timer = setTimeout(async () => {
+        await refresh();
+        schedule();
+      }, delay);
+    };
+    schedule();
+    const onVis = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        clearTimeout(timer);
+        refresh();
+        schedule();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [refresh]);
 
   return (
