@@ -635,6 +635,9 @@ function WalletScreen({
           <Button size="sm" variant="ghost" title="Import another seed or WIF" onClick={() => { setImportOpen((o) => !o); setAddOpen(false); }}>
             <KeyRound className="h-4 w-4" />
           </Button>
+          <Button size="sm" variant="ghost" title="Restore & sweep old wallet backup" onClick={() => setSweepOpen(true)}>
+            <Download className="h-4 w-4" />
+          </Button>
         </div>
       </div>
       {addOpen && (
