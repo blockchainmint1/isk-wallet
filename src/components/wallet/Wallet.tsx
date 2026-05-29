@@ -984,15 +984,33 @@ function SendPanel({
     });
   }, []);
 
+  const [immatureNote, setImmatureNote] = useState<string | null>(null);
+
   useEffect(() => {
     let cancelled = false;
-    esplora
-      .addressUtxos(account.address)
-      .then((utxos) => {
+    (async () => {
+      try {
+        const [utxos, tip] = await Promise.all([
+          esplora.addressUtxos(account.address),
+          esplora.tipHeight(),
+        ]);
+        const confirmed = utxos.filter((u) => u.status.confirmed);
+        const { mature, immature } = await partitionMatureUtxos(confirmed, tip);
         if (cancelled) return;
-        setConfirmedUtxos(utxos.filter((u) => u.status.confirmed));
-      })
-      .catch(() => {});
+        setConfirmedUtxos(mature);
+        if (immature.length > 0) {
+          const lockedSats = immature.reduce((s, x) => s + x.utxo.value, 0);
+          const minBlocks = Math.min(...immature.map((x) => x.blocksLeft));
+          setImmatureNote(
+            `${immature.length} coinbase UTXO${immature.length > 1 ? "s" : ""} maturing (${satsToTxc(lockedSats)} TXC locked, ~${minBlocks} block${minBlocks > 1 ? "s" : ""} until next matures).`,
+          );
+        } else {
+          setImmatureNote(null);
+        }
+      } catch {
+        /* ignore */
+      }
+    })();
     return () => {
       cancelled = true;
     };
