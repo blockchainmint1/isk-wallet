@@ -93,7 +93,7 @@ export async function decryptLegacyBackup(
 
   let outerPlain: string;
   try {
-    const outerBytes = await aesCbcDecrypt(b64decode(backupText.trim()), key, ivOuter);
+    const outerBytes = await aesCbcDecrypt(decodeCipher(backupText), key, ivOuter);
     outerPlain = dec.decode(outerBytes);
   } catch {
     throw new Error("Wrong password, or this isn't a TXC backup file.");
