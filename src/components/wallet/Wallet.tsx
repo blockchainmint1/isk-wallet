@@ -1456,6 +1456,31 @@ function SweepDialog({
     setScanned([]);
     setProgress("");
     setTxid("");
+    setImportPass("");
+    setImportedCount(null);
+  };
+
+  const handleImportAll = async () => {
+    const usable = scanned.filter((k) => !k.error && k.account);
+    if (usable.length === 0) {
+      toast.error("No keys to import");
+      return;
+    }
+    setImportBusy(true);
+    try {
+      const n = await onImportWifBulk(
+        importPass,
+        usable.map((k) => ({ wif: k.wif, label: `Legacy ${k.account.address.slice(0, 6)}…` })),
+      );
+      setImportedCount(n);
+      if (n === 0) toast.message("All keys were already in your wallet");
+      else toast.success(`Imported ${n} key${n === 1 ? "" : "s"} into wallet`);
+      setImportPass("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Import failed");
+    } finally {
+      setImportBusy(false);
+    }
   };
 
   useEffect(() => {
