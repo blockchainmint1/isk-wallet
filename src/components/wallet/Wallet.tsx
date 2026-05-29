@@ -1430,12 +1430,17 @@ function SweepDialog({
   onOpenChange,
   destination,
   destinationLabel,
+  onImportWifBulk,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   destination: string;
   destinationLabel: string;
+  onImportWifBulk: (passphrase: string, items: { wif: string; label?: string }[]) => Promise<number>;
 }) {
+  const [importPass, setImportPass] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+  const [importedCount, setImportedCount] = useState<number | null>(null);
   const [step, setStep] = useState<"upload" | "scanning" | "review" | "broadcasting" | "done">("upload");
   const [backupText, setBackupText] = useState("");
   const [password, setPassword] = useState("");
