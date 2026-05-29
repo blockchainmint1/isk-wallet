@@ -1050,8 +1050,16 @@ function SendPanel({
       if (sendTotal > balance) throw new Error("Total exceeds confirmed balance");
 
       const utxos = await esplora.addressUtxos(account.address);
-      const confirmed = utxos.filter((u) => u.status.confirmed);
-      if (confirmed.length === 0) throw new Error("No confirmed UTXOs available");
+      const confirmedAll = utxos.filter((u) => u.status.confirmed);
+      const tip = await esplora.tipHeight();
+      const { mature: confirmed, immature } = await partitionMatureUtxos(confirmedAll, tip);
+      if (confirmed.length === 0) {
+        if (immature.length > 0) {
+          const minBlocks = Math.min(...immature.map((x) => x.blocksLeft));
+          throw new Error(`All confirmed UTXOs are immature coinbase outputs. Next one matures in ~${minBlocks} block(s).`);
+        }
+        throw new Error("No confirmed UTXOs available");
+      }
 
       // largest-first coin selection
       confirmed.sort((a, b) => b.value - a.value);
