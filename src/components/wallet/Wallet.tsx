@@ -577,6 +577,7 @@ function WalletScreen({
   session,
   onAddDerived,
   onImportMore,
+  onImportWifBulk,
 }: {
   session: WalletSession;
   onAddDerived: (passphrase: string) => Promise<void>;
