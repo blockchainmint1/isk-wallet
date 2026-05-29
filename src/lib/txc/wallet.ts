@@ -261,6 +261,56 @@ export async function buildAndSign(args: {
   return { hex: tx.toHex(), feeSats: fee };
 }
 
+/**
+ * Sweep ALL UTXOs from many accounts into a single destination address.
+ * One transaction, one output (total - fee), inputs signed per-key.
+ */
+export async function buildAndSignSweep(args: {
+  inputs: { account: AccountKey; utxos: { txid: string; vout: number; value: number }[] }[];
+  destination: string;
+  feeRate: number; // sat/vB
+}): Promise<{ hex: string; feeSats: number; totalIn: number; sendAmount: number }> {
+  const { bitcoin } = await getLibs();
+  const { inputs, destination, feeRate } = args;
+  const flat = inputs.flatMap((g) => g.utxos.map((u) => ({ ...u, account: g.account })));
+  if (flat.length === 0) throw new Error("No UTXOs to sweep");
+
+  const { esplora } = await import("./esplora");
+  const prevHexes = await Promise.all(flat.map((u) => esplora.txHex(u.txid)));
+
+  const psbt = new bitcoin.Psbt({ network: TXC_NETWORK });
+  flat.forEach((u, i) => {
+    psbt.addInput({
+      hash: u.txid,
+      index: u.vout,
+      nonWitnessUtxo: hexToBytes(prevHexes[i]),
+    });
+  });
+
+  const totalIn = flat.reduce((s, u) => s + u.value, 0);
+  // single output sweep: 10 + 148*in + 34*1
+  const estVBytes = 10 + 148 * flat.length + 34;
+  const fee = Math.max(estVBytes * feeRate, 250);
+  const sendAmount = totalIn - fee;
+  if (sendAmount < 546) throw new Error("Total balance too small to cover fee");
+
+  psbt.addOutput({ address: destination, value: BigInt(sendAmount) });
+
+  // Sign each input with its corresponding key
+  for (let i = 0; i < flat.length; i++) {
+    const signer = await flat[i].account.getSigner();
+    const ecSigner = {
+      publicKey: signer.publicKey,
+      sign: (hash: Uint8Array) => signer.sign(new Uint8Array(hash)),
+    };
+    psbt.signInput(i, ecSigner as never);
+  }
+
+  psbt.finalizeAllInputs();
+  const tx = psbt.extractTransaction();
+  return { hex: tx.toHex(), feeSats: fee, totalIn, sendAmount };
+}
+
 /* ───── BIP137-style sign/verify message (Bitcoin/Litecoin compatible) ───── */
 
 function varintEncode(n: number): Uint8Array {
