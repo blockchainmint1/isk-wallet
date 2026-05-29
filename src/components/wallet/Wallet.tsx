@@ -1137,6 +1137,12 @@ function SendPanel({
           </p>
         </div>
 
+        {immatureNote && (
+          <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+            {immatureNote} Coinbase outputs need 100 confirmations before they can be spent — these are excluded from sends automatically.
+          </div>
+        )}
+
         {mode === "wizard" && (
           <div className="space-y-3">
             {recipients.map((r, i) => (
