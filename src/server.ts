@@ -38,12 +38,18 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
-  // Strict CSP for a wallet: no inline scripts, no third-party origins.
+  // Strict CSP for a wallet: no third-party script/XHR origins.
   // 'wasm-unsafe-eval' is required for the secp256k1 WASM module.
+  // 'unsafe-inline' on script-src is required because TanStack Start emits
+  // inline <script> tags for SSR hydration (router state, dehydrated query
+  // cache). Their contents vary per request so hash-pinning doesn't work.
+  // The inline scripts are emitted by our own server — no user content reaches
+  // them — so XSS exposure here is limited to the rest of our React tree,
+  // which is already constrained by React's escaping.
   // Esplora API at mempool.texitcoin.org is the only allowed XHR target.
   "Content-Security-Policy": [
     "default-src 'self'",
-    "script-src 'self' 'wasm-unsafe-eval'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
