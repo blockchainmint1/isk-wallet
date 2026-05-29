@@ -176,6 +176,45 @@ export function Wallet() {
     );
   };
 
+  // Bulk-import a list of WIFs (e.g. from a legacy backup sweep) into the vault.
+  // Skips WIFs whose address is already present. Returns how many were added.
+  const importWifBulk = async (
+    passphrase: string,
+    items: { wif: string; label?: string }[],
+  ): Promise<number> => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, passphrase);
+    const updated: VaultPayload = { ...v, imported: [...(v.imported ?? [])] };
+    const existingWifs = new Set(updated.imported.map((i) => i.wif));
+    const newAccounts: AccountKey[] = [];
+    let added = 0;
+    for (const it of items) {
+      const wif = it.wif.trim();
+      if (!wif || existingWifs.has(wif)) continue;
+      try {
+        const acct = await importWif(wif, it.label?.trim() || undefined);
+        if (session?.accounts.some((a) => a.address === acct.address)) continue;
+        updated.imported.push({ wif, label: acct.label });
+        existingWifs.add(wif);
+        newAccounts.push(acct);
+        added += 1;
+      } catch (e) {
+        devError("Bulk import skip:", e);
+      }
+    }
+    if (added === 0) {
+      (v as { mnemonic?: string }).mnemonic = undefined;
+      return 0;
+    }
+    const newBlob = await encryptJson(updated, passphrase);
+    saveVault(newBlob);
+    (updated as { mnemonic?: string }).mnemonic = undefined;
+    (v as { mnemonic?: string }).mnemonic = undefined;
+    setSession((s) => (s ? { ...s, accounts: [...s.accounts, ...newAccounts] } : s));
+    return added;
+  };
+
 
 
   return (
