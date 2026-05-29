@@ -1,5 +1,6 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { Wallet } from "@/components/wallet/Wallet";
 
 export const Route = createFileRoute("/")({
   head: () => ({
