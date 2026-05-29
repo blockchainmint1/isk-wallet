@@ -49,6 +49,9 @@ async function get<T>(path: string): Promise<T> {
   return (ct.includes("application/json") ? res.json() : res.text()) as Promise<T>;
 }
 
+// Per-session cache: coinbase-ness of a tx never changes.
+const coinbaseCache = new Map<string, boolean>();
+
 export const esplora = {
   tipHeight: () => get<number>("/blocks/tip/height"),
   feeRates: () =>
@@ -62,7 +65,21 @@ export const esplora = {
   addressInfo: (a: string) => get<AddressInfo>(`/address/${a}`),
   addressUtxos: (a: string) => get<Utxo[]>(`/address/${a}/utxo`),
   addressTxs: (a: string) => get<Tx[]>(`/address/${a}/txs`),
+  tx: (txid: string) => get<Tx>(`/tx/${txid}`),
   txHex: (txid: string) => get<string>(`/tx/${txid}/hex`),
+  async isCoinbase(txid: string): Promise<boolean> {
+    const hit = coinbaseCache.get(txid);
+    if (hit !== undefined) return hit;
+    try {
+      const tx = await get<Tx>(`/tx/${txid}`);
+      const cb = !!(tx.vin[0]?.is_coinbase) ||
+        (tx.vin.length === 1 && /^0{64}$/.test(tx.vin[0]?.txid ?? ""));
+      coinbaseCache.set(txid, cb);
+      return cb;
+    } catch {
+      return false;
+    }
+  },
   async broadcast(rawHex: string): Promise<string> {
     const res = await fetch(`${TXC_API_BASE}/tx`, {
       method: "POST",
@@ -74,6 +91,35 @@ export const esplora = {
     return text.trim();
   },
 };
+
+/**
+ * Partition confirmed UTXOs into (mature, immature) given the current tip.
+ * Immature = coinbase output with depth < COINBASE_MATURITY (100).
+ * Non-confirmed UTXOs are skipped entirely (returned in neither bucket).
+ */
+export async function partitionMatureUtxos(
+  utxos: Utxo[],
+  tipHeight: number,
+): Promise<{ mature: Utxo[]; immature: { utxo: Utxo; blocksLeft: number }[] }> {
+  const mature: Utxo[] = [];
+  const immature: { utxo: Utxo; blocksLeft: number }[] = [];
+  for (const u of utxos) {
+    if (!u.status.confirmed || u.status.block_height === undefined) continue;
+    const depth = tipHeight - u.status.block_height + 1;
+    if (depth >= COINBASE_MATURITY) {
+      mature.push(u);
+      continue;
+    }
+    // Only fetch parent tx for shallow UTXOs (cheap optimization).
+    const cb = await esplora.isCoinbase(u.txid);
+    if (cb) {
+      immature.push({ utxo: u, blocksLeft: COINBASE_MATURITY - depth });
+    } else {
+      mature.push(u);
+    }
+  }
+  return { mature, immature };
+}
 
 export function addressBalanceSats(info: AddressInfo): {
   confirmed: number;
