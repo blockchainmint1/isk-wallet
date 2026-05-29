@@ -94,7 +94,16 @@ export function Wallet() {
       );
       setStage("storage-error");
     }
+    const t = window.setTimeout(() => {
+      setStage((s) => {
+        if (s !== "boot") return s;
+        setStorageError("Initialization timed out. Try reloading the page.");
+        return "storage-error";
+      });
+    }, 6000);
+    return () => window.clearTimeout(t);
   }, []);
+
 
   const onUnlocked = async (v: VaultPayload) => {
     const accounts = await deriveAllAccounts(v);
