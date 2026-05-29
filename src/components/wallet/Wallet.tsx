@@ -281,6 +281,7 @@ export function Wallet() {
             session={session}
             onAddDerived={addDerivedAccount}
             onImportMore={importMore}
+            onImportWifBulk={importWifBulk}
           />
 
         )}
