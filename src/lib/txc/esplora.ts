@@ -21,8 +21,11 @@ export interface Utxo {
 export interface TxVin {
   txid: string;
   vout: number;
+  is_coinbase?: boolean;
   prevout?: { scriptpubkey_address?: string; value: number };
 }
+
+export const COINBASE_MATURITY = 100;
 export interface TxVout {
   scriptpubkey: string;
   scriptpubkey_address?: string;
