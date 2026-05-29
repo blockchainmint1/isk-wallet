@@ -36,7 +36,7 @@ import {
   verifyMessage,
   type AccountKey,
 } from "@/lib/txc/wallet";
-import { esplora, addressBalanceSats, type Tx, type Utxo } from "@/lib/txc/esplora";
+import { esplora, addressBalanceSats, partitionMatureUtxos, type Tx, type Utxo } from "@/lib/txc/esplora";
 import { satsToTxc, txcToSats, formatTxc } from "@/lib/txc/units";
 import {
   TXC_DEFAULT_FEE_RATE,
@@ -984,15 +984,33 @@ function SendPanel({
     });
   }, []);
 
+  const [immatureNote, setImmatureNote] = useState<string | null>(null);
+
   useEffect(() => {
     let cancelled = false;
-    esplora
-      .addressUtxos(account.address)
-      .then((utxos) => {
+    (async () => {
+      try {
+        const [utxos, tip] = await Promise.all([
+          esplora.addressUtxos(account.address),
+          esplora.tipHeight(),
+        ]);
+        const confirmed = utxos.filter((u) => u.status.confirmed);
+        const { mature, immature } = await partitionMatureUtxos(confirmed, tip);
         if (cancelled) return;
-        setConfirmedUtxos(utxos.filter((u) => u.status.confirmed));
-      })
-      .catch(() => {});
+        setConfirmedUtxos(mature);
+        if (immature.length > 0) {
+          const lockedSats = immature.reduce((s, x) => s + x.utxo.value, 0);
+          const minBlocks = Math.min(...immature.map((x) => x.blocksLeft));
+          setImmatureNote(
+            `${immature.length} coinbase UTXO${immature.length > 1 ? "s" : ""} maturing (${satsToTxc(lockedSats)} TXC locked, ~${minBlocks} block${minBlocks > 1 ? "s" : ""} until next matures).`,
+          );
+        } else {
+          setImmatureNote(null);
+        }
+      } catch {
+        /* ignore */
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -1032,8 +1050,16 @@ function SendPanel({
       if (sendTotal > balance) throw new Error("Total exceeds confirmed balance");
 
       const utxos = await esplora.addressUtxos(account.address);
-      const confirmed = utxos.filter((u) => u.status.confirmed);
-      if (confirmed.length === 0) throw new Error("No confirmed UTXOs available");
+      const confirmedAll = utxos.filter((u) => u.status.confirmed);
+      const tip = await esplora.tipHeight();
+      const { mature: confirmed, immature } = await partitionMatureUtxos(confirmedAll, tip);
+      if (confirmed.length === 0) {
+        if (immature.length > 0) {
+          const minBlocks = Math.min(...immature.map((x) => x.blocksLeft));
+          throw new Error(`All confirmed UTXOs are immature coinbase outputs. Next one matures in ~${minBlocks} block(s).`);
+        }
+        throw new Error("No confirmed UTXOs available");
+      }
 
       // largest-first coin selection
       confirmed.sort((a, b) => b.value - a.value);
@@ -1110,6 +1136,12 @@ function SendPanel({
             Available: <span className="font-medium text-foreground">{satsToTxc(balance)} TXC</span>
           </p>
         </div>
+
+        {immatureNote && (
+          <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+            {immatureNote} Coinbase outputs need 100 confirmations before they can be spent — these are excluded from sends automatically.
+          </div>
+        )}
 
         {mode === "wizard" && (
           <div className="space-y-3">
@@ -1507,6 +1539,7 @@ function SweepDialog({
       const entries = await decryptLegacyBackup(backupText, password);
       setProgress(`Found ${entries.length} keys. Checking balances…`);
 
+      const tip = await esplora.tipHeight().catch(() => 0);
       const results: ScannedKey[] = [];
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
@@ -1515,7 +1548,11 @@ function SweepDialog({
           const acct = await importWif(e.wif);
           // Throttle slightly to avoid hammering the API.
           const utxos = await esplora.addressUtxos(acct.address);
-          const conf = utxos.filter((u) => u.status.confirmed);
+          const confAll = utxos.filter((u) => u.status.confirmed);
+          // Exclude immature coinbase outputs — they can't be swept.
+          const { mature: conf } = tip
+            ? await partitionMatureUtxos(confAll, tip)
+            : { mature: confAll };
           const balance = conf.reduce((s, u) => s + u.value, 0);
           results.push({ wif: e.wif, type: e.type, account: acct, utxos: conf, balance });
         } catch (err) {
