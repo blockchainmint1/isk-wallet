@@ -133,14 +133,19 @@ function p2pkhAddress(
   return address;
 }
 
-function wifDecode(value: string) {
-  const codec = wifCodec as unknown as {
-    decode?: typeof import("wif").decode;
-    default?: { decode?: typeof import("wif").decode };
-  };
-  const decode = codec.decode ?? codec.default?.decode;
-  if (!decode) throw new Error("WIF decoder failed to load");
-  return decode(value);
+function wifDecode(value: string): { version: number; privateKey: Uint8Array; compressed: boolean } {
+  const decoder = (bs58check as unknown as { decode?: (s: string) => Uint8Array; default?: { decode?: (s: string) => Uint8Array } });
+  const decode = decoder.decode ?? decoder.default?.decode;
+  if (!decode) throw new Error("bs58check.decode unavailable");
+  const buf = decode(value.trim());
+  if (buf.length === 33) {
+    return { version: buf[0], privateKey: buf.slice(1, 33), compressed: false };
+  }
+  if (buf.length === 34) {
+    if (buf[33] !== 0x01) throw new Error("Invalid WIF compression flag");
+    return { version: buf[0], privateKey: buf.slice(1, 33), compressed: true };
+  }
+  throw new Error(`Invalid WIF length ${buf.length}`);
 }
 
 
