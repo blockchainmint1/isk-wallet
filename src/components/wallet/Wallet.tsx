@@ -1539,6 +1539,7 @@ function SweepDialog({
       const entries = await decryptLegacyBackup(backupText, password);
       setProgress(`Found ${entries.length} keys. Checking balances…`);
 
+      const tip = await esplora.tipHeight().catch(() => 0);
       const results: ScannedKey[] = [];
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
@@ -1547,7 +1548,11 @@ function SweepDialog({
           const acct = await importWif(e.wif);
           // Throttle slightly to avoid hammering the API.
           const utxos = await esplora.addressUtxos(acct.address);
-          const conf = utxos.filter((u) => u.status.confirmed);
+          const confAll = utxos.filter((u) => u.status.confirmed);
+          // Exclude immature coinbase outputs — they can't be swept.
+          const { mature: conf } = tip
+            ? await partitionMatureUtxos(confAll, tip)
+            : { mature: confAll };
           const balance = conf.reduce((s, u) => s + u.value, 0);
           results.push({ wif: e.wif, type: e.type, account: acct, utxos: conf, balance });
         } catch (err) {
