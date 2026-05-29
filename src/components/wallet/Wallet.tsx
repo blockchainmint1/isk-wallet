@@ -46,7 +46,7 @@ import { copySensitive } from "@/lib/txc/clipboard";
 import { recordFailure, recordSuccess, remainingLockMs } from "@/lib/txc/throttle";
 
 
-type Stage = "boot" | "unlock" | "create" | "import" | "wallet";
+type Stage = "boot" | "unlock" | "create" | "import" | "wallet" | "storage-error";
 
 // In-memory derived wallet state — never contains mnemonic or passphrase.
 interface WalletSession {
@@ -82,9 +82,18 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
 export function Wallet() {
   const [stage, setStage] = useState<Stage>("boot");
   const [session, setSession] = useState<WalletSession | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
 
   useEffect(() => {
-    setStage(hasVault() ? "unlock" : "create");
+    try {
+      setStage(hasVault() ? "unlock" : "create");
+    } catch (e) {
+      devError("Boot failed:", e);
+      setStorageError(
+        e instanceof Error ? e.message : "Browser storage is unavailable",
+      );
+      setStage("storage-error");
+    }
   }, []);
 
   const onUnlocked = async (v: VaultPayload) => {
@@ -184,7 +193,22 @@ export function Wallet() {
       <main className="mx-auto max-w-5xl px-4 py-8">
         {stage === "boot" && (
           <div className="flex items-center justify-center py-16 text-muted-foreground">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading wallet…
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Initializing…
+          </div>
+        )}
+        {stage === "storage-error" && (
+          <div className="mx-auto max-w-md rounded-lg border border-border bg-card p-6 text-center">
+            <h2 className="mb-2 text-base font-semibold">Browser storage blocked</h2>
+            <p className="mb-4 text-sm text-muted-foreground">
+              {storageError ?? "This wallet needs localStorage to save your encrypted vault."}
+              {" "}Disable private/incognito mode or allow site data for this origin, then reload.
+            </p>
+            <Button
+              size="sm"
+              onClick={() => typeof window !== "undefined" && window.location.reload()}
+            >
+              Reload
+            </Button>
           </div>
         )}
         {stage === "unlock" && (
