@@ -1,5 +1,6 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { Wallet } from "@/components/wallet/Wallet";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -104,15 +105,9 @@ function RouteErrorBoundary({ error, reset }: { error: Error; reset: () => void 
 }
 
 function IndexRoute() {
-  const [Wallet, setWallet] = useState<React.ComponentType | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [stuck, setStuck] = useState(false);
-
   useEffect(() => {
-    let cancelled = false;
-
     // Defensive: if a service worker was ever registered, stale precaches
-    // can pin old chunk hashes and break dynamic imports. Wipe them.
+    // can pin old chunk hashes. Wipe them once on mount.
     try {
       navigator.serviceWorker?.getRegistrations?.().then(
         (rs) => rs.forEach((r) => r.unregister()),
@@ -121,50 +116,8 @@ function IndexRoute() {
     } catch {
       /* ignore */
     }
-
-    import("@/components/wallet/Wallet")
-      .then((mod) => {
-        if (!cancelled) setWallet(() => mod.Wallet);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        const msg = err instanceof Error ? err.message : String(err);
-        setLoadError(msg || "Failed to load wallet bundle");
-      });
-
-    const stuckTimer = window.setTimeout(() => {
-      if (!cancelled) setStuck(true);
-    }, 8000);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(stuckTimer);
-    };
   }, []);
 
-  if (loadError) {
-    return (
-      <FallbackScreen
-        title="Couldn't load the wallet"
-        message={`${loadError}. This usually means a stale cached version. A hard reload should fix it.`}
-      />
-    );
-  }
-
-  if (Wallet) return <Wallet />;
-
-  if (stuck) {
-    return (
-      <FallbackScreen
-        title="Still loading…"
-        message="The wallet bundle is taking longer than expected. This is usually a stale cache — try a hard reload."
-      />
-    );
-  }
-
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">
-      Loading wallet…
-    </div>
-  );
+  return <Wallet />;
 }
+
