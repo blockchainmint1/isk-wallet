@@ -106,7 +106,7 @@ export async function decryptLegacyBackup(
     const [encWif, type = "0"] = piece.split("|");
     if (!encWif) continue;
     try {
-      const wifBytes = await aesCbcDecrypt(b64decode(encWif), key, ivInner);
+      const wifBytes = await aesCbcDecrypt(decodeCipher(encWif), key, ivInner);
       const wif = dec.decode(wifBytes).trim();
       if (wif) entries.push({ wif, type: type.trim() });
     } catch {
