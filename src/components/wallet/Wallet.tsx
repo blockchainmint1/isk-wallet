@@ -1556,12 +1556,17 @@ function SweepDialog({
               </div>
             </div>
 
-            {fundedKeys.length > 0 && (
-              <div className="max-h-40 overflow-y-auto rounded-md border border-border text-xs">
-                {fundedKeys.map((k) => (
-                  <div key={k.account.address} className="flex items-center justify-between border-b border-border px-2 py-1 last:border-0">
-                    <span className="truncate font-mono">{k.account.address}</span>
-                    <span className="ml-2 shrink-0 font-mono">{satsToTxc(k.balance)}</span>
+            {scanned.length > 0 && (
+              <div className="max-h-56 overflow-y-auto rounded-md border border-border text-xs">
+                {scanned.map((k, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 border-b border-border px-2 py-1 last:border-0">
+                    <span className="flex min-w-0 items-center gap-1 truncate font-mono">
+                      <span className="w-3 shrink-0 text-muted-foreground">{k.type}</span>
+                      <span className="truncate">{k.account?.address ?? "(derive failed)"}</span>
+                    </span>
+                    <span className="ml-2 shrink-0 font-mono">
+                      {k.error ? <span className="text-destructive" title={k.error}>err</span> : satsToTxc(k.balance)}
+                    </span>
                   </div>
                 ))}
               </div>
