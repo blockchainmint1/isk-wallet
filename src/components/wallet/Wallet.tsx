@@ -1650,6 +1650,31 @@ function SweepDialog({
               Funds will be sent to <span className="break-all font-mono">{destination}</span>
             </div>
 
+            <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+              <div className="text-xs font-medium">
+                Also import these {scanned.filter((k) => !k.error).length} key{scanned.filter((k) => !k.error).length === 1 ? "" : "s"} into your wallet
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Keeps the private keys so you can still sign messages from those addresses after the old site is gone.
+              </p>
+              {importedCount !== null ? (
+                <div className="text-xs text-primary">Imported {importedCount} key{importedCount === 1 ? "" : "s"}.</div>
+              ) : (
+                <div className="flex gap-2">
+                  <Input
+                    type="password"
+                    placeholder="Vault passphrase"
+                    value={importPass}
+                    onChange={(e) => setImportPass(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                  <Button size="sm" variant="outline" disabled={importBusy || !importPass} onClick={handleImportAll}>
+                    {importBusy && <Loader2 className="mr-1 h-3 w-3 animate-spin" />} Import keys
+                  </Button>
+                </div>
+              )}
+            </div>
+
             <DialogFooter>
               <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
               <Button onClick={sweep} disabled={fundedKeys.length === 0 || estSend <= 546}>
