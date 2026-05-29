@@ -1721,6 +1721,7 @@ function SweepDialog({
                   </Button>
                 </div>
               )}
+            </div>
             <DialogFooter>
               <Button variant="outline" asChild>
                 <a href={TXC_EXPLORER_TX(txid)} target="_blank" rel="noreferrer">
