@@ -187,7 +187,7 @@ export function Wallet() {
     const v = await decryptJson<VaultPayload>(blob, passphrase);
     const importedList: NonNullable<VaultPayload["imported"]> = [...(v.imported ?? [])];
     const updated: VaultPayload = { ...v, imported: importedList };
-    const existingWifs = new Set(updated.imported.map((i) => i.wif));
+    const existingWifs = new Set(importedList.map((i) => i.wif));
     const newAccounts: AccountKey[] = [];
     let added = 0;
     for (const it of items) {
@@ -196,7 +196,7 @@ export function Wallet() {
       try {
         const acct = await importWif(wif, it.label?.trim() || undefined);
         if (session?.accounts.some((a) => a.address === acct.address)) continue;
-        updated.imported.push({ wif, label: acct.label });
+        importedList.push({ wif, label: acct.label });
         existingWifs.add(wif);
         newAccounts.push(acct);
         added += 1;
