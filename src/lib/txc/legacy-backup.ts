@@ -29,6 +29,25 @@ function b64decode(s: string): Uint8Array {
   return out;
 }
 
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+/**
+ * The legacy site stores ciphertexts as: base64( hex(cipherBytes) ).
+ * Decode the base64, then if the result is an even-length hex string, hex-decode it.
+ */
+function decodeCipher(s: string): Uint8Array {
+  const b64 = b64decode(s.trim());
+  const asText = new TextDecoder().decode(b64);
+  if (/^[0-9a-fA-F]+$/.test(asText) && asText.length % 2 === 0) {
+    return hexToBytes(asText);
+  }
+  return b64;
+}
+
 function deriveKeyBytes(password: string): Uint8Array {
   const first = toHex(sha256(enc.encode(password)));   // 64 hex chars
   return sha256(enc.encode(first));                     // 32 bytes
