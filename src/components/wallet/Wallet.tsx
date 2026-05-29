@@ -554,6 +554,7 @@ function WalletScreen({
   const [impBusy, setImpBusy] = useState(false);
 
   const [mobileListOpen, setMobileListOpen] = useState(false);
+  const [sweepOpen, setSweepOpen] = useState(false);
 
   useEffect(() => {
     setActiveIdx((idx) => Math.min(idx, Math.max(0, accounts.length - 1)));
