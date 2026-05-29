@@ -36,7 +36,7 @@ import {
   verifyMessage,
   type AccountKey,
 } from "@/lib/txc/wallet";
-import { esplora, addressBalanceSats, type Tx, type Utxo } from "@/lib/txc/esplora";
+import { esplora, addressBalanceSats, partitionMatureUtxos, type Tx, type Utxo } from "@/lib/txc/esplora";
 import { satsToTxc, txcToSats, formatTxc } from "@/lib/txc/units";
 import {
   TXC_DEFAULT_FEE_RATE,
