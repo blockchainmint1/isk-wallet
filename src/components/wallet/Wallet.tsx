@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown } from "lucide-react";
+import { devError } from "@/lib/txc/log";
 import {
   encryptJson,
   decryptJson,
@@ -71,7 +72,7 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
     try {
       list.push(await importWif(imp.wif, imp.label));
     } catch (e) {
-      console.error(`Failed to import ${imp.label}:`, e);
+      devError(`Failed to import ${imp.label}:`, e);
     }
   }
   return list;
@@ -384,7 +385,7 @@ function CreateOrImportScreen({
       setPass1("");
       setPass2("");
     } catch (e) {
-      console.error(e);
+      devError(e);
       toast.error("Failed to create wallet");
     } finally {
       setBusy(false);
@@ -701,7 +702,7 @@ function AccountPanel({ account }: { account: AccountKey }) {
       setBalance(addressBalanceSats(info));
       setTxs(history);
     } catch (e) {
-      console.error(e);
+      devError(e);
       toast.error("Failed to load chain data");
     } finally {
       setLoading(false);
@@ -710,8 +711,28 @@ function AccountPanel({ account }: { account: AccountKey }) {
 
   useEffect(() => {
     refresh();
-    const i = setInterval(refresh, 15_000);
-    return () => clearInterval(i);
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      // Slow down to 2min when tab is hidden to avoid rate limits.
+      const delay = typeof document !== "undefined" && document.hidden ? 120_000 : 30_000;
+      timer = setTimeout(async () => {
+        await refresh();
+        schedule();
+      }, delay);
+    };
+    schedule();
+    const onVis = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        clearTimeout(timer);
+        refresh();
+        schedule();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [refresh]);
 
   return (
@@ -969,7 +990,7 @@ function SendPanel({
       setCommand("");
       onSent();
     } catch (e) {
-      console.error(e);
+      devError(e);
       toast.error(e instanceof Error ? e.message : "Send failed");
     } finally {
       setBusy(false);
