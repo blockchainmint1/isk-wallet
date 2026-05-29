@@ -3,7 +3,7 @@
 import { sha256 } from "@noble/hashes/sha256";
 import { sha512 } from "@noble/hashes/sha512";
 import { pbkdf2 } from "@noble/hashes/pbkdf2";
-import * as wifCodec from "wif";
+import bs58check from "bs58check";
 
 import { BIP39_ENGLISH_WORDLIST } from "./bip39-wordlist";
 import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
