@@ -10,7 +10,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown } from "lucide-react";
+import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { devError } from "@/lib/txc/log";
 import {
   encryptJson,
@@ -30,6 +31,7 @@ import {
   importWif,
   validateTxcAddress,
   buildAndSign,
+  buildAndSignSweep,
   signMessage,
   verifyMessage,
   type AccountKey,
@@ -44,6 +46,7 @@ import {
 } from "@/lib/txc/network";
 import { copySensitive } from "@/lib/txc/clipboard";
 import { recordFailure, recordSuccess, remainingLockMs } from "@/lib/txc/throttle";
+import { decryptLegacyBackup } from "@/lib/txc/legacy-backup";
 
 
 type Stage = "boot" | "unlock" | "create" | "import" | "wallet" | "storage-error";
@@ -551,6 +554,7 @@ function WalletScreen({
   const [impBusy, setImpBusy] = useState(false);
 
   const [mobileListOpen, setMobileListOpen] = useState(false);
+  const [sweepOpen, setSweepOpen] = useState(false);
 
   useEffect(() => {
     setActiveIdx((idx) => Math.min(idx, Math.max(0, accounts.length - 1)));
@@ -630,6 +634,9 @@ function WalletScreen({
           )}
           <Button size="sm" variant="ghost" title="Import another seed or WIF" onClick={() => { setImportOpen((o) => !o); setAddOpen(false); }}>
             <KeyRound className="h-4 w-4" />
+          </Button>
+          <Button size="sm" variant="ghost" title="Restore & sweep old wallet backup" onClick={() => setSweepOpen(true)}>
+            <Download className="h-4 w-4" />
           </Button>
         </div>
       </div>
@@ -712,6 +719,13 @@ function WalletScreen({
       <section className="min-w-0">
         <AccountPanel key={active.address} account={active} />
       </section>
+
+      <SweepDialog
+        open={sweepOpen}
+        onOpenChange={setSweepOpen}
+        destination={accounts[0].address}
+        destinationLabel={accounts[0].label}
+      />
     </div>
   );
 }
@@ -1353,5 +1367,243 @@ function HistoryList({ address, txs }: { address: string; txs: Tx[] | null }) {
         );
       })}
     </div>
+  );
+}
+
+/* ───────────────────────── Sweep legacy backup ───────────────────────── */
+
+interface ScannedKey {
+  wif: string;
+  type: string;
+  account: AccountKey;
+  utxos: Utxo[];
+  balance: number;
+  error?: string;
+}
+
+function SweepDialog({
+  open,
+  onOpenChange,
+  destination,
+  destinationLabel,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  destination: string;
+  destinationLabel: string;
+}) {
+  const [step, setStep] = useState<"upload" | "scanning" | "review" | "broadcasting" | "done">("upload");
+  const [backupText, setBackupText] = useState("");
+  const [password, setPassword] = useState("");
+  const [scanned, setScanned] = useState<ScannedKey[]>([]);
+  const [feeRate, setFeeRate] = useState(TXC_DEFAULT_FEE_RATE);
+  const [progress, setProgress] = useState("");
+  const [txid, setTxid] = useState("");
+
+  const reset = () => {
+    setStep("upload");
+    setBackupText("");
+    setPassword("");
+    setScanned([]);
+    setProgress("");
+    setTxid("");
+  };
+
+  useEffect(() => {
+    if (!open) reset();
+  }, [open]);
+
+  useEffect(() => {
+    if (open) {
+      esplora.feeRates().then((r) => {
+        setFeeRate(Math.max(r.halfHourFee ?? TXC_DEFAULT_FEE_RATE, 2));
+      }).catch(() => {});
+    }
+  }, [open]);
+
+  const onFile = async (file: File) => {
+    const text = await file.text();
+    setBackupText(text);
+  };
+
+  const decryptAndScan = async () => {
+    setStep("scanning");
+    setProgress("Decrypting backup…");
+    try {
+      const entries = await decryptLegacyBackup(backupText, password);
+      setProgress(`Found ${entries.length} keys. Checking balances…`);
+
+      const results: ScannedKey[] = [];
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        setProgress(`Checking key ${i + 1} of ${entries.length}…`);
+        try {
+          const acct = await importWif(e.wif);
+          // Throttle slightly to avoid hammering the API.
+          const utxos = await esplora.addressUtxos(acct.address);
+          const conf = utxos.filter((u) => u.status.confirmed);
+          const balance = conf.reduce((s, u) => s + u.value, 0);
+          results.push({ wif: e.wif, type: e.type, account: acct, utxos: conf, balance });
+        } catch (err) {
+          results.push({
+            wif: e.wif,
+            type: e.type,
+            account: null as unknown as AccountKey,
+            utxos: [],
+            balance: 0,
+            error: err instanceof Error ? err.message : "Unknown error",
+          });
+        }
+      }
+      setScanned(results);
+      setStep("review");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to decrypt backup");
+      setStep("upload");
+    }
+  };
+
+  const fundedKeys = scanned.filter((s) => s.balance > 0 && !s.error);
+  const totalSats = fundedKeys.reduce((s, k) => s + k.balance, 0);
+  const totalUtxos = fundedKeys.reduce((s, k) => s + k.utxos.length, 0);
+  const estVBytes = 10 + 148 * totalUtxos + 34;
+  const estFee = Math.max(estVBytes * feeRate, 250);
+  const estSend = totalSats - estFee;
+
+  const sweep = async () => {
+    setStep("broadcasting");
+    try {
+      const inputs = fundedKeys.map((k) => ({ account: k.account, utxos: k.utxos }));
+      const { hex } = await buildAndSignSweep({ inputs, destination, feeRate });
+      const tx = await esplora.broadcast(hex);
+      setTxid(tx);
+      setStep("done");
+      toast.success("Sweep broadcast!");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Sweep failed");
+      setStep("review");
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Restore & sweep old wallet backup</DialogTitle>
+          <DialogDescription>
+            Decrypt a <code>backup_*.txt</code> file from the old TXC wallet site, then move every balance to your current wallet's first account.
+          </DialogDescription>
+        </DialogHeader>
+
+        {step === "upload" && (
+          <div className="space-y-3">
+            <div>
+              <Label className="text-xs">Backup file (.txt)</Label>
+              <Input
+                type="file"
+                accept=".txt,text/plain"
+                onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])}
+                className="mt-1"
+              />
+              {backupText && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Loaded {backupText.length} chars.
+                </p>
+              )}
+            </div>
+            <div>
+              <Label className="text-xs">Backup password</Label>
+              <Input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="The password used when the backup was created"
+                className="mt-1"
+              />
+            </div>
+            <div className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+              <div className="font-medium text-foreground">Destination</div>
+              <div>{destinationLabel}</div>
+              <div className="break-all font-mono text-[11px]">{destination}</div>
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+              <Button onClick={decryptAndScan} disabled={!backupText || !password}>
+                Decrypt & scan
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+
+        {step === "scanning" && (
+          <div className="flex flex-col items-center gap-3 py-8">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            <p className="text-sm text-muted-foreground">{progress}</p>
+          </div>
+        )}
+
+        {step === "review" && (
+          <div className="space-y-3">
+            <div className="rounded-md border border-border bg-muted/30 p-3 text-sm">
+              <div className="flex justify-between"><span>Keys recovered</span><span className="font-mono">{scanned.length}</span></div>
+              <div className="flex justify-between"><span>Funded addresses</span><span className="font-mono">{fundedKeys.length}</span></div>
+              <div className="flex justify-between"><span>UTXOs</span><span className="font-mono">{totalUtxos}</span></div>
+              <div className="flex justify-between"><span>Total balance</span><span className="font-mono">{satsToTxc(totalSats)} TXC</span></div>
+              <div className="flex justify-between"><span>Estimated fee ({feeRate} sat/vB)</span><span className="font-mono">{satsToTxc(estFee)} TXC</span></div>
+              <div className="mt-1 flex justify-between border-t border-border pt-1 font-medium">
+                <span>You will receive</span>
+                <span className="font-mono">{satsToTxc(Math.max(0, estSend))} TXC</span>
+              </div>
+            </div>
+
+            {fundedKeys.length > 0 && (
+              <div className="max-h-40 overflow-y-auto rounded-md border border-border text-xs">
+                {fundedKeys.map((k) => (
+                  <div key={k.account.address} className="flex items-center justify-between border-b border-border px-2 py-1 last:border-0">
+                    <span className="truncate font-mono">{k.account.address}</span>
+                    <span className="ml-2 shrink-0 font-mono">{satsToTxc(k.balance)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
+              Funds will be sent to <span className="break-all font-mono">{destination}</span>
+            </div>
+
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
+              <Button onClick={sweep} disabled={fundedKeys.length === 0 || estSend <= 546}>
+                Sweep {satsToTxc(Math.max(0, estSend))} TXC
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+
+        {step === "broadcasting" && (
+          <div className="flex flex-col items-center gap-3 py-8">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            <p className="text-sm text-muted-foreground">Signing & broadcasting sweep transaction…</p>
+          </div>
+        )}
+
+        {step === "done" && (
+          <div className="space-y-3">
+            <div className="rounded-md border border-border bg-muted/30 p-3 text-sm">
+              <div className="font-medium">Sweep broadcast</div>
+              <div className="mt-1 break-all font-mono text-xs">{txid}</div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" asChild>
+                <a href={TXC_EXPLORER_TX(txid)} target="_blank" rel="noreferrer">
+                  <ExternalLink className="mr-1 h-4 w-4" /> View on explorer
+                </a>
+              </Button>
+              <Button onClick={() => onOpenChange(false)}>Done</Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
