@@ -185,7 +185,8 @@ export function Wallet() {
     const blob = loadVault();
     if (!blob) throw new Error("Vault missing");
     const v = await decryptJson<VaultPayload>(blob, passphrase);
-    const updated: VaultPayload = { ...v, imported: [...(v.imported ?? [])] };
+    const importedList: NonNullable<VaultPayload["imported"]> = [...(v.imported ?? [])];
+    const updated: VaultPayload = { ...v, imported: importedList };
     const existingWifs = new Set(updated.imported.map((i) => i.wif));
     const newAccounts: AccountKey[] = [];
     let added = 0;
