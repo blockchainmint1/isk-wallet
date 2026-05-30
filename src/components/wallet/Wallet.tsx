@@ -965,8 +965,8 @@ function AccountPanel({ account }: { account: AccountKey }) {
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             </Button>
           </div>
-          <CardTitle className="text-4xl font-semibold tracking-tight">
-            {balance ? satsToTxc(balance.total) : "—"}{" "}
+          <CardTitle className="text-4xl font-semibold tracking-tight tabular-nums">
+            {balance ? satsToTxcShort(balance.total) : "—"}{" "}
             <span className="text-base font-normal text-muted-foreground">TXC</span>
             {balance && usd != null && (
               <span className="ml-2 align-middle text-base font-normal text-muted-foreground">
