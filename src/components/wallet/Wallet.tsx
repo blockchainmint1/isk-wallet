@@ -996,13 +996,13 @@ function AccountPanel({ account }: { account: AccountKey }) {
               <StatTile
                 icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
                 label="Total received"
-                value={`${satsToTxc(info.chain_stats.funded_txo_sum)} TXC`}
+                value={`${satsToTxcShort(info.chain_stats.funded_txo_sum)} TXC`}
                 sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.funded_txo_sum, usd) ?? 0) : undefined}
               />
               <StatTile
                 icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
                 label="Total sent"
-                value={`${satsToTxc(info.chain_stats.spent_txo_sum)} TXC`}
+                value={`${satsToTxcShort(info.chain_stats.spent_txo_sum)} TXC`}
                 sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.spent_txo_sum, usd) ?? 0) : undefined}
               />
             </div>
