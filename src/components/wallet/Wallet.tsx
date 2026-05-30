@@ -912,6 +912,9 @@ function WalletScreen({
           <Button size="sm" variant="ghost" title="Restore & sweep old wallet backup" onClick={() => setSweepOpen(true)}>
             <Download className="h-4 w-4" />
           </Button>
+          <Button size="sm" variant="ghost" title="Backup, passphrase & keys" onClick={() => setSettingsOpen(true)}>
+            <Settings className="h-4 w-4" />
+          </Button>
         </div>
       </div>
       {archivedCount > 0 && (
