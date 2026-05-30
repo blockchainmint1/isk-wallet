@@ -336,6 +336,77 @@ export async function buildAndSign(args: {
 }
 
 /**
+ * Same as `buildAndSign`, but outputs may be either an address payment or a
+ * raw scriptPubKey (e.g. an OP_RETURN). Used to build Omni Layer token txs:
+ *   [{ address: recipient, amountSats: DUST }, { script: omniScript, amountSats: 0 }]
+ * Change is sent back to the account's own address.
+ */
+export async function buildAndSignWithOutputs(args: {
+  account: AccountKey;
+  utxos: { txid: string; vout: number; value: number }[];
+  outputs: { address?: string; script?: Uint8Array; amountSats: number }[];
+  feeRate: number;
+}): Promise<{ hex: string; feeSats: number }> {
+  const { bitcoin } = await getLibs();
+  const { account, utxos, outputs, feeRate } = args;
+  if (outputs.length === 0) throw new Error("No outputs");
+  const signer = await account.getSigner();
+  const { esplora } = await import("./esplora");
+  const isSegwit = account.type === "segwit";
+  const prevHexes = isSegwit ? [] : await Promise.all(utxos.map((u) => esplora.txHex(u.txid)));
+  const witnessScript = isSegwit ? scriptFor(bitcoin, account.publicKey, "segwit") : null;
+
+  const psbt = new bitcoin.Psbt({ network: TXC_NETWORK });
+  utxos.forEach((u, i) => {
+    if (isSegwit) {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        witnessUtxo: { script: witnessScript!, value: BigInt(u.value) },
+      });
+    } else {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        nonWitnessUtxo: hexToBytes(prevHexes[i]),
+      });
+    }
+  });
+
+  // Conservative vsize estimate. OP_RETURN ~ 12-90 bytes; assume 50.
+  const opReturnExtra = outputs.filter((o) => o.script).length * 50;
+  const numAddrOuts = outputs.filter((o) => o.address).length + 1; // + change
+  const estVBytes = 11 + inputVBytes(account.type) * utxos.length + 34 * numAddrOuts + opReturnExtra;
+  const fee = Math.max(estVBytes * feeRate, 250);
+
+  const sendTotal = outputs.reduce((s, o) => s + o.amountSats, 0);
+  const totalIn = utxos.reduce((s, u) => s + u.value, 0);
+  const change = totalIn - sendTotal - fee;
+  if (change < 0) throw new Error("Insufficient funds for amount + fee");
+
+  for (const o of outputs) {
+    if (o.script) {
+      psbt.addOutput({ script: o.script, value: BigInt(o.amountSats) });
+    } else if (o.address) {
+      psbt.addOutput({ address: o.address, value: BigInt(o.amountSats) });
+    }
+  }
+  if (change >= 10_000) {
+    psbt.addOutput({ address: account.address, value: BigInt(change) });
+  }
+
+  const ecSigner = {
+    publicKey: signer.publicKey,
+    sign: (hash: Uint8Array) => signer.sign(new Uint8Array(hash)),
+  };
+  for (let i = 0; i < utxos.length; i++) {
+    psbt.signInput(i, ecSigner as never);
+  }
+  psbt.finalizeAllInputs();
+  const tx = psbt.extractTransaction();
+  return { hex: tx.toHex(), feeSats: fee };
+
+/**
  * Sweep ALL UTXOs from many accounts (mixed types OK) into a single destination.
  */
 export async function buildAndSignSweep(args: {
