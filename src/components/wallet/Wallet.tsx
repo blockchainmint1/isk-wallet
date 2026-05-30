@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight, Archive, ArchiveRestore } from "lucide-react";
+import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight, Archive, ArchiveRestore, BookUser } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { devError } from "@/lib/txc/log";
 import {
@@ -50,6 +50,9 @@ import { copySensitive } from "@/lib/txc/clipboard";
 import { recordFailure, recordSuccess, remainingLockMs } from "@/lib/txc/throttle";
 import { decryptLegacyBackup } from "@/lib/txc/legacy-backup";
 import { loadArchived, setArchived as persistArchived } from "@/lib/txc/archive";
+import { useContacts, upsertContact, getContact, type Contact } from "@/lib/txc/contacts";
+import { ContactsDialog } from "@/components/wallet/ContactsDialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 
 type Stage = "boot" | "unlock" | "create" | "import" | "wallet" | "storage-error";
@@ -702,6 +705,13 @@ function WalletScreen({
 
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const [sweepOpen, setSweepOpen] = useState(false);
+  const [contactsOpen, setContactsOpen] = useState(false);
+
+  const ownLabelByAddress = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const a of accounts) m.set(a.address, a.label);
+    return m;
+  }, [accounts]);
 
   const [archived, setArchivedState] = useState<Set<string>>(() => loadArchived());
   const [showArchived, setShowArchived] = useState(false);
@@ -842,6 +852,9 @@ function WalletScreen({
           <Button size="sm" variant="ghost" title="Import another seed or WIF" onClick={() => { setImportOpen((o) => !o); setAddOpen(false); }}>
             <KeyRound className="h-4 w-4" />
           </Button>
+          <Button size="sm" variant="ghost" title="Address book" onClick={() => setContactsOpen(true)}>
+            <BookUser className="h-4 w-4" />
+          </Button>
           <Button size="sm" variant="ghost" title="Restore & sweep old wallet backup" onClick={() => setSweepOpen(true)}>
             <Download className="h-4 w-4" />
           </Button>
@@ -941,7 +954,7 @@ function WalletScreen({
 
       <section className="min-w-0">
         {active ? (
-          <AccountPanel key={active.address} account={active} />
+          <AccountPanel key={active.address} account={active} ownLabelByAddress={ownLabelByAddress} />
         ) : (
           <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
             All accounts are archived. Click <span className="font-medium">Show archived</span> in the sidebar to bring them back.
@@ -956,6 +969,11 @@ function WalletScreen({
         destinationLabel={accounts[0].label}
         onImportWifBulk={onImportWifBulk}
       />
+      <ContactsDialog
+        open={contactsOpen}
+        onOpenChange={setContactsOpen}
+        ownLabelByAddress={ownLabelByAddress}
+      />
     </div>
     </>
   );
@@ -965,7 +983,7 @@ function WalletScreen({
 
 /* ───────────────────────── Account panel ───────────────────────── */
 
-function AccountPanel({ account }: { account: AccountKey }) {
+function AccountPanel({ account, ownLabelByAddress }: { account: AccountKey; ownLabelByAddress: Map<string, string> }) {
   const [balance, setBalance] = useState<{ confirmed: number; unconfirmed: number; total: number } | null>(null);
   const [info, setInfo] = useState<AddressInfo | null>(null);
   const [txs, setTxs] = useState<Tx[] | null>(null);
@@ -1088,13 +1106,14 @@ function AccountPanel({ account }: { account: AccountKey }) {
             account={account}
             balance={balance?.confirmed ?? 0}
             onSent={refresh}
+            ownLabelByAddress={ownLabelByAddress}
           />
         </TabsContent>
         <TabsContent value="sign" className="pt-4">
           <SignPanel account={account} />
         </TabsContent>
         <TabsContent value="history" className="pt-4">
-          <HistoryList address={account.address} txs={txs} />
+          <HistoryList address={account.address} txs={txs} ownLabelByAddress={ownLabelByAddress} />
         </TabsContent>
       </Tabs>
     </div>
@@ -1188,11 +1207,14 @@ function SendPanel({
   account,
   balance,
   onSent,
+  ownLabelByAddress,
 }: {
   account: AccountKey;
   balance: number;
   onSent: () => void;
+  ownLabelByAddress: Map<string, string>;
 }) {
+  const contacts = useContacts();
   const [mode, setMode] = useState<"wizard" | "command">("wizard");
   const [recipients, setRecipients] = useState<Recipient[]>([{ address: "", amount: "" }]);
   const [command, setCommand] = useState("");
@@ -1327,6 +1349,25 @@ function SendPanel({
           onClick: () => window.open(TXC_EXPLORER_TX(txid), "_blank"),
         },
       });
+
+      // Offer to save unknown destinations to the address book.
+      const unknown = Array.from(new Set(outputs.map((o) => o.address))).filter(
+        (addr) => !getContact(addr) && !ownLabelByAddress.has(addr),
+      );
+      for (const addr of unknown) {
+        const label = window.prompt(
+          `Save this address to your address book?\n\n${addr}\n\nEnter a label, or Cancel to skip.`,
+        );
+        if (label && label.trim()) {
+          try {
+            upsertContact({ address: addr, label: label.trim() });
+            toast.success(`Saved "${label.trim()}" to contacts`);
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not save contact");
+          }
+        }
+      }
+
       setRecipients([{ address: "", amount: "" }]);
       setCommand("");
       onSent();
@@ -1371,18 +1412,28 @@ function SendPanel({
           <div className="space-y-3">
             {recipients.map((r, i) => (
               <div key={i} className="rounded-md border border-border bg-muted/20 p-3 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <Label className="text-xs">Recipient {i + 1}</Label>
-                  {recipients.length > 1 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-destructive hover:text-destructive"
-                      onClick={() => setRecipients((rs) => rs.filter((_, idx) => idx !== i))}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-1">
+                    {(() => {
+                      const match = r.address.trim()
+                        ? getContact(r.address.trim())?.label ?? ownLabelByAddress.get(r.address.trim())
+                        : null;
+                      return match ? (
+                        <Badge variant="secondary" className="text-[10px]">{match}</Badge>
+                      ) : null;
+                    })()}
+                    {recipients.length > 1 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => setRecipients((rs) => rs.filter((_, idx) => idx !== i))}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
                 <div className="flex gap-2">
                   <Input
@@ -1390,6 +1441,10 @@ function SendPanel({
                     onChange={(e) => updateRecipient(i, { address: e.target.value })}
                     placeholder="T…"
                     className="font-mono text-xs sm:text-sm"
+                  />
+                  <ContactsPicker
+                    contacts={contacts}
+                    onPick={(addr) => updateRecipient(i, { address: addr })}
                   />
                   <Button variant="outline" size="icon" onClick={() => setScanningIdx(scanningIdx === i ? null : i)}>
                     <ScanLine className="h-4 w-4" />
@@ -1612,7 +1667,22 @@ function SignPanel({ account }: { account: AccountKey }) {
 }
 
 
-function HistoryList({ address, txs }: { address: string; txs: Tx[] | null }) {
+function HistoryList({
+  address,
+  txs,
+  ownLabelByAddress,
+}: {
+  address: string;
+  txs: Tx[] | null;
+  ownLabelByAddress: Map<string, string>;
+}) {
+  const contacts = useContacts();
+  const contactByAddress = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of contacts) m.set(c.address, c.label);
+    return m;
+  }, [contacts]);
+
   if (!txs) {
     return (
       <div className="flex items-center justify-center py-10 text-muted-foreground">
@@ -1640,6 +1710,16 @@ function HistoryList({ address, txs }: { address: string; txs: Tx[] | null }) {
         );
         const delta = outToMe - inFromMe;
         const incoming = delta >= 0;
+
+        // Counterparty = first input from someone else (incoming) or first output to someone else (outgoing).
+        const counterparty = incoming
+          ? tx.vin.map((v) => v.prevout?.scriptpubkey_address).find((a) => a && a !== address)
+          : tx.vout.map((v) => v.scriptpubkey_address).find((a) => a && a !== address);
+        const cpLabel = counterparty
+          ? contactByAddress.get(counterparty) ?? ownLabelByAddress.get(counterparty)
+          : undefined;
+        const cpIsOwn = counterparty ? ownLabelByAddress.has(counterparty) : false;
+
         return (
           <a
             key={tx.txid}
@@ -1654,6 +1734,13 @@ function HistoryList({ address, txs }: { address: string; txs: Tx[] | null }) {
                   {incoming ? "Received" : "Sent"}
                 </Badge>
                 {!tx.status.confirmed && <Badge variant="outline">Pending</Badge>}
+                {cpLabel && (
+                  <span className="truncate text-xs text-muted-foreground">
+                    {incoming ? "from" : "to"}{" "}
+                    <span className="font-medium text-foreground">{cpLabel}</span>
+                    {cpIsOwn && <span className="ml-1 text-[10px] uppercase tracking-wide">own</span>}
+                  </span>
+                )}
               </div>
               <div className="mt-1 truncate font-mono text-xs text-muted-foreground">
                 {tx.txid}
@@ -1669,6 +1756,75 @@ function HistoryList({ address, txs }: { address: string; txs: Tx[] | null }) {
     </div>
   );
 }
+
+/* ───────────────────────── Contacts picker (Send) ───────────────────────── */
+
+function ContactsPicker({
+  contacts,
+  onPick,
+}: {
+  contacts: Contact[];
+  onPick: (address: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return contacts;
+    return contacts.filter(
+      (c) => c.label.toLowerCase().includes(q) || c.address.toLowerCase().includes(q),
+    );
+  }, [contacts, query]);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="icon" title="Pick from address book">
+          <BookUser className="h-4 w-4" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72 p-2" align="end">
+        {contacts.length === 0 ? (
+          <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+            No saved contacts yet. Add some from the sidebar.
+          </p>
+        ) : (
+          <>
+            <Input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search…"
+              className="mb-2 h-8"
+            />
+            <div className="max-h-56 space-y-0.5 overflow-y-auto">
+              {filtered.length === 0 ? (
+                <p className="px-2 py-3 text-center text-xs text-muted-foreground">No matches.</p>
+              ) : (
+                filtered.map((c) => (
+                  <button
+                    key={c.address}
+                    type="button"
+                    onClick={() => {
+                      onPick(c.address);
+                      setOpen(false);
+                      setQuery("");
+                    }}
+                    className="w-full rounded px-2 py-1.5 text-left transition hover:bg-muted"
+                  >
+                    <div className="truncate text-sm font-medium">{c.label}</div>
+                    <div className="truncate font-mono text-[10px] text-muted-foreground">{c.address}</div>
+                  </button>
+                ))
+              )}
+            </div>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 
 /* ───────────────────────── Sweep legacy backup ───────────────────────── */
 
