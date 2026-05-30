@@ -497,7 +497,7 @@ export function LegacyMigrationCard({ onAddToVault, onMigrated }: Props) {
                   Sweep broadcast
                 </div>
                 <div>
-                  Sent <strong>{formatTxc(satsToTxc(sweepInfo.amountSats ?? 0))} TXC</strong>{" "}
+                  Sent <strong>{formatTxc(sweepInfo.amountSats ?? 0)} TXC</strong>{" "}
                   to your new wallet (fee {sweepInfo.feeSats} sats).
                 </div>
                 <div className="mt-1 truncate font-mono text-xs">{sweepInfo.txid}</div>
