@@ -20,6 +20,8 @@ export function SettingsDialog({
   onChangePassphrase,
   onDownloadBackup,
   onRevealWif,
+  initialTab,
+  initialAddress,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -27,6 +29,8 @@ export function SettingsDialog({
   onChangePassphrase: (current: string, next: string) => Promise<void>;
   onDownloadBackup: () => void;
   onRevealWif: (passphrase: string, address: string) => Promise<string>;
+  initialTab?: "backup" | "passphrase" | "reveal";
+  initialAddress?: string;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -38,7 +42,7 @@ export function SettingsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="backup">
+        <Tabs defaultValue={initialTab ?? "backup"} key={`${open}-${initialTab ?? "backup"}-${initialAddress ?? ""}`}>
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="backup">Backup</TabsTrigger>
             <TabsTrigger value="passphrase">Passphrase</TabsTrigger>
@@ -53,9 +57,9 @@ export function SettingsDialog({
           </TabsContent>
           <TabsContent value="reveal" className="pt-4">
             <RevealPanel
-              key={String(open)}
               accounts={accounts}
               onReveal={onRevealWif}
+              initialAddress={initialAddress}
             />
           </TabsContent>
         </Tabs>
