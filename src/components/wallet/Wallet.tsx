@@ -1051,22 +1051,6 @@ function WalletScreen({
           )
         </h2>
         <div className="flex items-center gap-1">
-          {hasMnemonic && (
-            <>
-              <Button size="sm" variant="ghost" title="Derive next Legacy (T…) address" onClick={() => { setAddType("legacy"); setAddOpen(true); setImportOpen(false); }}>
-                <Plus className="h-3.5 w-3.5" />L
-              </Button>
-              <Button size="sm" variant="ghost" title="Derive next SegWit (txc1q…) address" onClick={() => { setAddType("segwit"); setAddOpen(true); setImportOpen(false); }}>
-                <Plus className="h-3.5 w-3.5" />SW
-              </Button>
-            </>
-          )}
-          <Button size="sm" variant="ghost" title="Import another seed or WIF" onClick={() => { setImportOpen((o) => !o); setAddOpen(false); }}>
-            <KeyRound className="h-4 w-4" />
-          </Button>
-          <Button size="sm" variant="ghost" title="Address book" onClick={() => setContactsOpen(true)}>
-            <BookUser className="h-4 w-4" />
-          </Button>
           <Button size="sm" variant="ghost" title="Restore & sweep old wallet backup" onClick={() => setSweepOpen(true)}>
             <Download className="h-4 w-4" />
           </Button>
@@ -1144,6 +1128,42 @@ function WalletScreen({
   return (
     <>
       <NetworkStatsCard accountCount={accounts.length} importedCount={importedCount} />
+      <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <button
+          type="button"
+          disabled={!hasMnemonic}
+          onClick={() => { setAddType("legacy"); setAddOpen(true); setImportOpen(false); }}
+          className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+          title="Derive next Legacy (T…) address"
+        >
+          <Plus className="h-3.5 w-3.5" /> Add Legacy Address
+        </button>
+        <button
+          type="button"
+          disabled={!hasMnemonic}
+          onClick={() => { setAddType("segwit"); setAddOpen(true); setImportOpen(false); }}
+          className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+          title="Derive next SegWit (txc1q…) address"
+        >
+          <Plus className="h-3.5 w-3.5" /> Add SegWit Address
+        </button>
+        <button
+          type="button"
+          onClick={() => { setImportOpen((o) => !o); setAddOpen(false); }}
+          className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground"
+          title="Import another seed or WIF"
+        >
+          <KeyRound className="h-3.5 w-3.5" /> Import Seed / WIF
+        </button>
+        <button
+          type="button"
+          onClick={() => setContactsOpen(true)}
+          className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground"
+          title="Address book"
+        >
+          <BookUser className="h-3.5 w-3.5" /> Address Book
+        </button>
+      </div>
       <div className="grid gap-6 md:grid-cols-[260px_1fr]">
       {/* Mobile: collapsible account switcher */}
       <div className="md:hidden">
