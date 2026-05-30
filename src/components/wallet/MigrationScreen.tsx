@@ -58,12 +58,13 @@ interface Props {
   onDone?: () => void;
 }
 
-type Step = "decrypt" | "newpass" | "showseed" | "sweep";
+type Step = "decrypt" | "newpass" | "showseed" | "confirm" | "sweep";
 
 const STEPS: { id: Step; label: string }[] = [
   { id: "decrypt", label: "Decrypt old wallet" },
   { id: "newpass", label: "Set new passphrase" },
   { id: "showseed", label: "Save recovery phrase" },
+  { id: "confirm", label: "Confirm words" },
   { id: "sweep", label: "Sweep to new wallet" },
 ];
 
