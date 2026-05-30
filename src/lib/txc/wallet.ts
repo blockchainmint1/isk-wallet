@@ -169,6 +169,18 @@ function wifDecode(value: string): { version: number; privateKey: Uint8Array; co
   throw new Error(`Invalid WIF length ${buf.length}`);
 }
 
+/** Encode a 32-byte private key as a compressed WIF string for the TXC network. */
+function wifEncode(privateKey: Uint8Array): string {
+  const buf = new Uint8Array(34);
+  buf[0] = TXC_NETWORK.wif;
+  buf.set(privateKey, 1);
+  buf[33] = 0x01; // compressed
+  const encoder = (bs58check as unknown as { encode?: (b: Uint8Array) => string; default?: { encode?: (b: Uint8Array) => string } });
+  const encode = encoder.encode ?? encoder.default?.encode;
+  if (!encode) throw new Error("bs58check.encode unavailable");
+  return encode(buf);
+}
+
 
 export async function deriveAccount(
   mnemonic: string,
