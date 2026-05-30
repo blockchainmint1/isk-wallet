@@ -1349,6 +1349,25 @@ function SendPanel({
           onClick: () => window.open(TXC_EXPLORER_TX(txid), "_blank"),
         },
       });
+
+      // Offer to save unknown destinations to the address book.
+      const unknown = Array.from(new Set(outputs.map((o) => o.address))).filter(
+        (addr) => !getContact(addr) && !ownLabelByAddress.has(addr),
+      );
+      for (const addr of unknown) {
+        const label = window.prompt(
+          `Save this address to your address book?\n\n${addr}\n\nEnter a label, or Cancel to skip.`,
+        );
+        if (label && label.trim()) {
+          try {
+            upsertContact({ address: addr, label: label.trim() });
+            toast.success(`Saved "${label.trim()}" to contacts`);
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not save contact");
+          }
+        }
+      }
+
       setRecipients([{ address: "", amount: "" }]);
       setCommand("");
       onSent();
