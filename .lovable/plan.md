@@ -1,82 +1,84 @@
 ## Goal
 
-When legacy wallet data is detected at this origin, migration becomes the **only** path forward — not a dismissible card. The user is walked through decrypt → new seed → sweep, in that order, before they can reach the normal wallet UI.
+Harden the irreversible parts of the migration so a user can't accidentally lose funds by clicking through too fast. The on-chain sweep is the single point of no return — everything else stays safely additive.
 
-## Behavior change
+## What's already safe (no changes needed)
 
-**Today:** `LegacyMigrationCard` renders *above* the regular unlock/create screens. The user can ignore it and create a fresh wallet from scratch, stranding their old funds.
+- New vault is saved under a different localStorage key (`txc-wallet-vault-v1`) than legacy data (`private-key`, `wallet-list`). Creating the new vault never overwrites the old blob.
+- Migration flow has no auto-wipe path. Legacy data persists indefinitely unless the user explicitly destroys it.
+- The post-migration vault contains **both** the new HD mnemonic AND every imported legacy WIF as a regular account. Nothing is thrown away.
 
-**New:** If legacy data exists AND no vault exists on this device, a dedicated `MigrationScreen` fully replaces the create/unlock UI until migration is complete (or explicitly discarded).
+## Changes — `src/components/wallet/MigrationScreen.tsx`
 
-Edge cases:
-- **Vault already exists + legacy data present** → user is an existing wallet owner who happens to have old data lying around. Keep today's "add to existing vault" behavior as a small card on the unlock screen (non-blocking) — don't hijack their flow.
-- **Migration marked done** → never show again.
-- **User explicitly clicks "Discard old data"** → wipe legacy keys, mark done, fall through to normal create screen. This is the only escape hatch.
+### 1. Round-trip verify the vault before showing the seed (Step 2 → Step 3)
 
-## Forced linear flow (new vault case)
+In `createVault`, after `saveVault(blob)` and the backup download:
+- Re-load the blob from localStorage.
+- Decrypt it with the just-entered passphrase.
+- Re-derive the first SegWit address from the decrypted mnemonic.
+- Assert it matches the `first.address` we generated in memory.
 
-A single `MigrationScreen` component drives 4 ordered steps. The user cannot skip ahead or sideways.
+If anything fails → throw, leave the user on Step 2 with a toast, never advance. This catches a corrupted save, a wrong passphrase, or library breakage before any irreversible action.
 
-```text
-┌─ Step 1: Alert + decrypt ──────────────────────┐
-│  "We found a previous TXC wallet at this URL." │
-│  [old password input]                          │
-│  [Decrypt] [Discard old data]                  │
-└────────────────────────────────────────────────┘
-                    ↓
-┌─ Step 2: Set new vault passphrase ─────────────┐
-│  Shows recovered accounts list.                │
-│  [new passphrase] [confirm]                    │
-│  → Creates vault (fresh mnemonic + imports)    │
-│  → Force-downloads encrypted backup            │
-└────────────────────────────────────────────────┘
-                    ↓
-┌─ Step 3: New recovery phrase ──────────────────┐
-│  Shows 12 words + new SegWit destination.      │
-│  [Download recovery file] [Copy]               │
-│  ☐ I've saved the recovery phrase  (required)  │
-│  [Continue to sweep]                           │
-└────────────────────────────────────────────────┘
-                    ↓
-┌─ Step 4: Sweep ────────────────────────────────┐
-│  Auto-runs: gather UTXOs across all legacy     │
-│  accounts → build → broadcast sweep tx to the  │
-│  new SegWit address.                           │
-│  Shows: amount swept, fee, txid + explorer.    │
-│  No funds? → "nothing to sweep" notice.        │
-│  Failure? → retry button; vault is still saved │
-│  so user can finish from wallet UI.            │
-│  [Continue to wallet] → reload → unlock        │
-└────────────────────────────────────────────────┘
+### 2. Word-confirmation challenge in Step 3
+
+Replace the "I've saved it" checkbox with a typed-back challenge:
+- Pick 3 random word indices (e.g. 2, 7, 11) at the moment the user clicks "I've written it down, verify".
+- Show 3 inputs labeled "Word #2", "Word #7", "Word #11".
+- "Continue to sweep" enables only when all 3 match (case-insensitive, trimmed).
+- A "Show phrase again" link reveals the words and resets the challenge if they got stuck (no penalty — we want them to confirm, not gotcha them).
+
+Keep the download + copy buttons. The challenge is the gate, not the only path to memorize.
+
+### 3. Sweep review screen (Step 4) — never auto-broadcast
+
+Step 4 is split into two sub-stages:
+
+**4a. Review (default on landing):**
+- Auto-fetch UTXOs + fee rate on mount (read-only, safe to auto-run).
+- Display:
+  - Source: N addresses, total `<X> TXC` confirmed
+  - Destination: full new SegWit address, copy-able
+  - Fee: `<sats> sat` at `<rate> sat/vB`
+  - Net amount the destination will receive: `<X - fee> TXC`
+- Typed confirmation field: user must type the **last 6 characters of the destination address** to enable the broadcast button. This forces them to look at the destination one more time.
+- Buttons: `Broadcast sweep` (disabled until challenge passes) + `Refresh UTXOs/fees`.
+- If `nothingToSweep` → skip 4a entirely, show the "no funds, continue to wallet" notice as today.
+
+**4b. Broadcasting / result:**
+- Builds + signs + broadcasts on explicit button click only.
+- Shows spinner during broadcast.
+- On success → tx receipt block (txid, amount, fee, explorer link, "Continue to wallet").
+- On failure → error + retry button (loops back to 4a so they can re-confirm + re-broadcast).
+
+### 4. Migration receipt breadcrumb
+
+After a successful broadcast, write `localStorage["txc-migration-receipt"]` with:
+```json
+{
+  "txid": "...",
+  "destination": "...",
+  "amountSats": 123,
+  "feeSats": 250,
+  "sourceCount": 4,
+  "completedAt": 1717..."
+}
 ```
+Read-only — used later by the wallet UI (out of scope here) so a returning user can see "you migrated on X, sweep tx is Y" instead of nothing.
 
-## Files to change
+### 5. Drop the discard escape hatch post-sweep
 
-- **`src/components/wallet/Wallet.tsx`**
-  - New stage `"migrate"` in the `Stage` union.
-  - Boot logic: if `hasLegacyWalletData() && !isMigrationDone() && !hasVault()` → stage = `"migrate"`. Otherwise existing logic.
-  - Remove the always-on `<LegacyMigrationCard />` block above the unlock/create screens.
-  - On the **unlock** screen (vault exists case), keep a slim non-blocking version of the card for the "add to existing vault" path.
-  - Render `<MigrationScreen />` when stage is `"migrate"`.
+- Step 1 keeps "Discard old data" (this is the only way for a user who has zero interest in the old wallet to skip the flow).
+- The slim `LegacyMigrationCard` on the unlock screen (vault-already-exists case) keeps it too.
+- Post-migration the legacy localStorage blob is simply left in place forever. It's already encrypted, the keys are also in the new vault, and there's no functional reason to delete it.
 
-- **`src/components/wallet/MigrationScreen.tsx`** (new)
-  - Full-page takeover, owns the 4-step state machine.
-  - Reuses all the logic already in `LegacyMigrationCard`: `decryptLegacyFromLocalStorage`, generate mnemonic + derive first SegWit address, save vault, force-download encrypted backup, `buildAndSignSweep` + `esplora.broadcast`, `markMigrationDone`.
-  - On final "Continue to wallet" → `window.location.reload()` so the app boots into the unlock screen with the freshly-saved vault.
+## Files
 
-- **`src/components/wallet/LegacyMigrationCard.tsx`**
-  - Trim to the vault-exists path only (the "add recovered keys to my current wallet" use case) — used inline on the unlock screen.
-  - The new-vault flow moves out of here into `MigrationScreen`.
-
-## Technical notes
-
-- Step 4 sweep destination is the first address derived from the new mnemonic at `m/84'/.../0` (SegWit), as in today's implementation.
-- Fee rate: `esplora.feeRates().halfHourFee` with `TXC_DEFAULT_FEE_RATE` fallback.
-- Only confirmed UTXOs are swept (matches existing code).
-- The encrypted vault backup is downloaded BEFORE showing the seed, so a crash mid-flow still leaves the user with a recoverable artifact.
-- Migration is marked done after Step 4 completes (success OR nothing-to-sweep). If sweep errors, vault is saved but `markMigrationDone()` is NOT called yet — user can retry. We can also offer "Skip sweep & continue" as a manual escape after one failure.
+- `src/components/wallet/MigrationScreen.tsx` — all of the above. Single file change.
+- Tiny helper: a `pickIndices(n, fromLen)` utility inline in the file. No new modules.
 
 ## Out of scope
 
-- BIP39 word-confirmation quiz (typical onboarding step). Sticking with download + ack checkbox as today, since this is a migration under time pressure, not first-time onboarding. Happy to add it if you want.
-- Sweeping into a user-supplied external address instead of the freshly generated one.
+- Surfacing the migration receipt in the main wallet UI (separate concern).
+- Pre-flight network check via `esplora.tipHeight()` — nice to have, low value, will skip unless you want it.
+- Word-confirmation quiz at normal first-time wallet creation. This plan only touches the migration flow.
