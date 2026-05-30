@@ -572,7 +572,94 @@ function CreateOrImportScreen({
   );
 }
 
+/* ───────────────────────── Price + network stats ───────────────────────── */
+
+function useTxcPrice(): number | null {
+  const [usd, setUsd] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      const p = await fetchTxcPrice();
+      if (alive) setUsd(p?.USD ?? null);
+    };
+    tick();
+    const id = setInterval(tick, 60_000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  return usd;
+}
+
+function useNetworkStats(): { tip: number | null; feeRate: number | null } {
+  const [tip, setTip] = useState<number | null>(null);
+  const [feeRate, setFeeRate] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const [h, r] = await Promise.all([esplora.tipHeight(), esplora.feeRates()]);
+        if (!alive) return;
+        setTip(typeof h === "number" ? h : Number(h));
+        setFeeRate(Math.max(r.halfHourFee ?? r.hourFee ?? 2, 1));
+      } catch {/* keep prior values */}
+    };
+    tick();
+    const id = setInterval(tick, 30_000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  return { tip, feeRate };
+}
+
+function StatTile({
+  icon, label, value, sub,
+}: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode }) {
+  return (
+    <div className="rounded-md border border-border bg-card/50 p-3">
+      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+        {icon} {label}
+      </div>
+      <div className="mt-1 text-lg font-semibold leading-tight tabular-nums">{value}</div>
+      {sub && <div className="text-[11px] text-muted-foreground leading-tight">{sub}</div>}
+    </div>
+  );
+}
+
+function NetworkStatsCard({ accountCount, importedCount }: { accountCount: number; importedCount: number }) {
+  const usd = useTxcPrice();
+  const { tip, feeRate } = useNetworkStats();
+  const seedCount = Math.max(0, accountCount - importedCount);
+  return (
+    <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <StatTile
+        icon={<DollarSign className="h-3 w-3" />}
+        label="TXC price"
+        value={usd != null ? formatUsd(usd) : "—"}
+        sub="per TXC"
+      />
+      <StatTile
+        icon={<Hash className="h-3 w-3" />}
+        label="Block height"
+        value={tip != null ? tip.toLocaleString() : "—"}
+        sub="network tip"
+      />
+      <StatTile
+        icon={<Gauge className="h-3 w-3" />}
+        label="Fee rate"
+        value={feeRate != null ? feeRate : "—"}
+        sub="sat/vB"
+      />
+      <StatTile
+        icon={<Activity className="h-3 w-3" />}
+        label="Addresses"
+        value={accountCount}
+        sub={`${seedCount} seed · ${importedCount} imported`}
+      />
+    </div>
+  );
+}
+
 /* ───────────────────────── Main wallet ───────────────────────── */
+
+
 
 function WalletScreen({
   session,
