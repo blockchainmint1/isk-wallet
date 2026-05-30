@@ -703,9 +703,26 @@ function WalletScreen({
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const [sweepOpen, setSweepOpen] = useState(false);
 
+  const [archived, setArchivedState] = useState<Set<string>>(() => loadArchived());
+  const [showArchived, setShowArchived] = useState(false);
+
+  const visibleAccounts = useMemo(
+    () => (showArchived ? accounts : accounts.filter((a) => !archived.has(a.address))),
+    [accounts, archived, showArchived],
+  );
+  const archivedCount = useMemo(
+    () => accounts.reduce((n, a) => n + (archived.has(a.address) ? 1 : 0), 0),
+    [accounts, archived],
+  );
+
+  const toggleArchive = (address: string) => {
+    const next = persistArchived(address, !archived.has(address));
+    setArchivedState(new Set(next));
+  };
+
   useEffect(() => {
-    setActiveIdx((idx) => Math.min(idx, Math.max(0, accounts.length - 1)));
-  }, [accounts.length]);
+    setActiveIdx((idx) => Math.min(idx, Math.max(0, visibleAccounts.length - 1)));
+  }, [visibleAccounts.length]);
 
   const handleAdd = async () => {
     setAddBusy(true);
