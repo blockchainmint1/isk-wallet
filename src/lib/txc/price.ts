@@ -1,4 +1,4 @@
-// TXC fiat price via mempool.texitcoin.org `/api/v1/prices`.
+// TXC fiat price via mempool.iskandercoin.com `/api/v1/prices`.
 // Same shape as mempool.space prices endpoint.
 import { TXC_API_BASE } from "./network";
 

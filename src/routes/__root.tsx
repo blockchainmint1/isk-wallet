@@ -73,15 +73,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Lovable App" },
-      { name: "description", content: "TEXITcoin Express quickly deploys a functional TEXITcoin web wallet." },
+      { name: "description", content: "Iskander Express quickly deploys a functional Iskander web wallet." },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "Lovable App" },
-      { property: "og:description", content: "TEXITcoin Express quickly deploys a functional TEXITcoin web wallet." },
+      { property: "og:description", content: "Iskander Express quickly deploys a functional Iskander web wallet." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:site", content: "@Lovable" },
       { name: "twitter:title", content: "Lovable App" },
-      { name: "twitter:description", content: "TEXITcoin Express quickly deploys a functional TEXITcoin web wallet." },
+      { name: "twitter:description", content: "Iskander Express quickly deploys a functional Iskander web wallet." },
     ],
     links: [
       {

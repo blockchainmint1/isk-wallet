@@ -239,7 +239,7 @@ export function MigrationScreen({ onDone }: Props) {
     if (!newMnemonic || !newAddress) return;
     const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const txt =
-      `TEXITcoin Wallet — Recovery Phrase\n` +
+      `Iskander Wallet — Recovery Phrase\n` +
       `Generated: ${new Date().toISOString()}\n` +
       `First address (SegWit): ${newAddress}\n\n` +
       `Mnemonic (12 words):\n${newMnemonic}\n\n` +
@@ -437,7 +437,7 @@ export function MigrationScreen({ onDone }: Props) {
           <div className="flex items-center gap-2">
             <ShieldAlert className="h-5 w-5 text-amber-500" />
             <CardTitle className="text-base">
-              Previous TEXITcoin wallet detected
+              Previous Iskander wallet detected
             </CardTitle>
           </div>
           <CardDescription>
@@ -784,7 +784,7 @@ export function MigrationScreen({ onDone }: Props) {
                             <dd>
                               {sourceAddrCount} address
                               {sourceAddrCount === 1 ? "" : "es"} ·{" "}
-                              <strong>{formatTxc(totalIn)} TXC</strong>{" "}
+                              <strong>{formatTxc(totalIn)} ISK</strong>{" "}
                               confirmed
                             </dd>
                             <dt className="text-muted-foreground">To:</dt>
@@ -799,7 +799,7 @@ export function MigrationScreen({ onDone }: Props) {
                               Net to new wallet:
                             </dt>
                             <dd>
-                              <strong>{formatTxc(estNet)} TXC</strong>
+                              <strong>{formatTxc(estNet)} ISK</strong>
                             </dd>
                           </dl>
                           <Button
@@ -859,7 +859,7 @@ export function MigrationScreen({ onDone }: Props) {
                   <div>
                     Sent{" "}
                     <strong>
-                      {formatTxc(sweepInfo.amountSats ?? 0)} TXC
+                      {formatTxc(sweepInfo.amountSats ?? 0)} ISK
                     </strong>{" "}
                     to your new wallet (fee {sweepInfo.feeSats} sats).
                   </div>

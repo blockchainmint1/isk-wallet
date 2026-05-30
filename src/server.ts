@@ -46,14 +46,14 @@ const SECURITY_HEADERS: Record<string, string> = {
   // The inline scripts are emitted by our own server — no user content reaches
   // them — so XSS exposure here is limited to the rest of our React tree,
   // which is already constrained by React's escaping.
-  // Esplora API at mempool.texitcoin.org is the only allowed XHR target.
+  // Esplora API at mempool.iskandercoin.com is the only allowed XHR target.
   "Content-Security-Policy": [
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self' https://mempool.texitcoin.org",
+    "connect-src 'self' https://mempool.iskandercoin.com",
     "media-src 'self' blob:",
     "frame-ancestors 'none'",
     "base-uri 'self'",

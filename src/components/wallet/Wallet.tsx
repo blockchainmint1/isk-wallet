@@ -337,10 +337,10 @@ export function Wallet() {
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
           <div className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary font-bold text-primary-foreground">
-              T
+              K
             </div>
             <div>
-              <h1 className="text-base font-semibold leading-tight">TEXITcoin Wallet</h1>
+              <h1 className="text-base font-semibold leading-tight">Iskander Wallet</h1>
               <p className="text-xs text-muted-foreground leading-tight">
                 Non-custodial · Browser-only
               </p>
@@ -632,7 +632,7 @@ function CreateOrImportScreen({
       const text = await file.text();
       const parsed = JSON.parse(text) as EncryptedBlob;
       if (!parsed || parsed.v !== 1 || !parsed.salt || !parsed.iv || !parsed.ct) {
-        throw new Error("Not a TXC wallet backup file");
+        throw new Error("Not a ISK wallet backup file");
       }
       setRestoreBlob(parsed);
       setRestoreFileName(file.name);
@@ -650,7 +650,7 @@ function CreateOrImportScreen({
         <CardTitle>Set up your wallet</CardTitle>
         <CardDescription>
           {mode === "create"
-            ? "A new 12-word seed has been generated. Write it down — anyone with the seed can spend your TXC."
+            ? "A new 12-word seed has been generated. Write it down — anyone with the seed can spend your ISK."
             : mode === "import"
               ? "Restore from a 12/24-word BIP39 seed phrase, or import a single WIF private key."
               : "Restore from an encrypted backup file (.json) you previously exported. You'll need the passphrase used at backup time."}
@@ -840,9 +840,9 @@ function NetworkStatsCard({ accountCount, importedCount }: { accountCount: numbe
     <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatTile
         icon={<DollarSign className="h-3 w-3" />}
-        label="TXC price"
+        label="ISK price"
         value={usd != null ? formatUsd(usd) : "—"}
-        sub="per TXC"
+        sub="per ISK"
       />
       <StatTile
         icon={<Hash className="h-3 w-3" />}
@@ -1154,7 +1154,7 @@ function WalletScreen({
       {addOpen && (
         <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
           <Label htmlFor="addpass" className="text-xs">
-            Re-enter passphrase to derive next {addType === "segwit" ? "SegWit (txc1q…)" : "Legacy (T…)"} address
+            Re-enter passphrase to derive next {addType === "segwit" ? "SegWit (isk1q…)" : "Legacy (K…)"} address
           </Label>
           <Input
             id="addpass"
@@ -1216,7 +1216,7 @@ function WalletScreen({
           type="button"
           onClick={() => { setAddType("legacy"); setAddOpen(true); setImportOpen(false); }}
           className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground"
-          title="Derive next Legacy (T…) address from your seed"
+          title="Derive next Legacy (K…) address from your seed"
         >
           <Plus className="h-3.5 w-3.5" /> Add Legacy Address
         </button>
@@ -1224,7 +1224,7 @@ function WalletScreen({
           type="button"
           onClick={() => { setAddType("segwit"); setAddOpen(true); setImportOpen(false); }}
           className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground"
-          title="Derive next SegWit (txc1q…) address from your seed"
+          title="Derive next SegWit (isk1q…) address from your seed"
         >
           <Plus className="h-3.5 w-3.5" /> Add SegWit Address
         </button>
@@ -1430,7 +1430,7 @@ function AccountPanel({
                 size="sm"
                 variant="ghost"
                 className="h-7 w-7 p-0"
-                title="View address on mempool.texitcoin.org"
+                title="View address on mempool.iskandercoin.com"
                 asChild
               >
                 <a href={TXC_EXPLORER_ADDR(account.address)} target="_blank" rel="noreferrer">
@@ -1527,7 +1527,7 @@ function AccountPanel({
           </div>
           <CardTitle className="text-4xl font-semibold tracking-tight tabular-nums">
             {balance ? satsToTxcShort(balance.total) : "—"}{" "}
-            <span className="text-base font-normal text-muted-foreground">TXC</span>
+            <span className="text-base font-normal text-muted-foreground">ISK</span>
             {balance && usd != null && (
               <span className="ml-2 align-middle text-base font-normal text-muted-foreground">
                 ≈ {formatUsd(satsToUsd(balance.total, usd) ?? 0)}
@@ -1556,13 +1556,13 @@ function AccountPanel({
               <StatTile
                 icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
                 label="Total received"
-                value={`${satsToTxcShort(info.chain_stats.funded_txo_sum)} TXC`}
+                value={`${satsToTxcShort(info.chain_stats.funded_txo_sum)} ISK`}
                 sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.funded_txo_sum, usd) ?? 0) : undefined}
               />
               <StatTile
                 icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
                 label="Total sent"
-                value={`${satsToTxcShort(info.chain_stats.spent_txo_sum)} TXC`}
+                value={`${satsToTxcShort(info.chain_stats.spent_txo_sum)} ISK`}
                 sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.spent_txo_sum, usd) ?? 0) : undefined}
               />
             </div>
@@ -1729,7 +1729,7 @@ function SendPanel({
           const lockedSats = immature.reduce((s, x) => s + x.utxo.value, 0);
           const minBlocks = Math.min(...immature.map((x) => x.blocksLeft));
           setImmatureNote(
-            `${immature.length} coinbase UTXO${immature.length > 1 ? "s" : ""} maturing (${satsToTxc(lockedSats)} TXC locked, ~${minBlocks} block${minBlocks > 1 ? "s" : ""} until next matures).`,
+            `${immature.length} coinbase UTXO${immature.length > 1 ? "s" : ""} maturing (${satsToTxc(lockedSats)} ISK locked, ~${minBlocks} block${minBlocks > 1 ? "s" : ""} until next matures).`,
           );
         } else {
           setImmatureNote(null);
@@ -1769,7 +1769,7 @@ function SendPanel({
         const ok = await validateTxcAddress(o.address);
         if (!ok) throw new Error(`Invalid address: ${o.address}`);
         if (o.amountSats < TXC_DUST_SATS) {
-          throw new Error(`Amount below dust (${satsToTxc(TXC_DUST_SATS)} TXC): ${o.address}`);
+          throw new Error(`Amount below dust (${satsToTxc(TXC_DUST_SATS)} ISK): ${o.address}`);
         }
       }
 
@@ -1802,7 +1802,7 @@ function SendPanel({
       if (!satisfied) {
         const estFee = (10 + 148 * selected.length + 34 * (outputs.length + 1)) * feeRate;
         const shortBy = sendTotal + estFee - total;
-        throw new Error(`Insufficient funds after fees — short by ~${satsToTxc(shortBy)} TXC.`);
+        throw new Error(`Insufficient funds after fees — short by ~${satsToTxc(shortBy)} ISK.`);
       }
 
       const { hex, feeSats } = await buildAndSign({
@@ -1813,11 +1813,11 @@ function SendPanel({
       });
 
       const summary = outputs
-        .map((o) => `  ${satsToTxc(o.amountSats)} TXC → ${o.address}`)
+        .map((o) => `  ${satsToTxc(o.amountSats)} ISK → ${o.address}`)
         .join("\n");
       if (
         !confirm(
-          `Send ${outputs.length} output${outputs.length > 1 ? "s" : ""}:\n${summary}\n\nTotal: ${satsToTxc(sendTotal)} TXC\nNetwork fee: ${satsToTxc(feeSats)} TXC (${feeRate} sat/vB)\n\nProceed?`,
+          `Send ${outputs.length} output${outputs.length > 1 ? "s" : ""}:\n${summary}\n\nTotal: ${satsToTxc(sendTotal)} ISK\nNetwork fee: ${satsToTxc(feeSats)} ISK (${feeRate} sat/vB)\n\nProceed?`,
         )
       ) {
         return;
@@ -1879,7 +1879,7 @@ function SendPanel({
             ><Terminal className="-mt-0.5 mr-1 inline h-3 w-3" />Command</button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Available: <span className="font-medium text-foreground">{satsToTxc(balance)} TXC</span>
+            Available: <span className="font-medium text-foreground">{satsToTxc(balance)} ISK</span>
           </p>
         </div>
 
@@ -1920,7 +1920,7 @@ function SendPanel({
                   <Input
                     value={r.address}
                     onChange={(e) => updateRecipient(i, { address: e.target.value })}
-                    placeholder="T…"
+                    placeholder="isk1q… or K…"
                     className="font-mono text-xs sm:text-sm"
                   />
                   <ContactsPicker
@@ -1937,7 +1937,7 @@ function SendPanel({
                       onScan={(results) => {
                         const text = results[0]?.rawValue;
                         if (text) {
-                          updateRecipient(i, { address: text.replace(/^texitcoin:/i, "").split("?")[0] });
+                          updateRecipient(i, { address: text.replace(/^iskander:/i, "").split("?")[0] });
                           setScanningIdx(null);
                         }
                       }}
@@ -1950,7 +1950,7 @@ function SendPanel({
                   <Input
                     value={r.amount}
                     onChange={(e) => updateRecipient(i, { amount: e.target.value })}
-                    placeholder="0.0 TXC"
+                    placeholder="0.0 ISK"
                     inputMode="decimal"
                   />
                   {i === recipients.length - 1 && (
@@ -1998,7 +1998,7 @@ function SendPanel({
               placeholder={`Examples:\n\nsend T... 1.25\n\nsendmany T...A 0.5 T...B 0.25 T...C 0.1\n\n{ "T...A": 0.5, "T...B": 0.25 }\n\n# or one per line:\nT...A 0.5\nT...B 0.25`}
             />
             <p className="text-xs text-muted-foreground">
-              Verbs <code>send</code> / <code>sendmany</code> are optional. Amounts are in TXC.
+              Verbs <code>send</code> / <code>sendmany</code> are optional. Amounts are in ISK.
             </p>
           </div>
         )}
@@ -2463,7 +2463,7 @@ function SweepDialog({
         <DialogHeader>
           <DialogTitle>Restore & sweep old wallet backup</DialogTitle>
           <DialogDescription>
-            Decrypt a <code>backup_*.txt</code> file from the old TXC wallet site, then move every balance to your current wallet's first account.
+            Decrypt a <code>backup_*.txt</code> file from the old ISK wallet site, then move every balance to your current wallet's first account.
           </DialogDescription>
         </DialogHeader>
 
@@ -2520,11 +2520,11 @@ function SweepDialog({
               <div className="flex justify-between"><span>Keys recovered</span><span className="font-mono">{scanned.length}</span></div>
               <div className="flex justify-between"><span>Funded addresses</span><span className="font-mono">{fundedKeys.length}</span></div>
               <div className="flex justify-between"><span>UTXOs</span><span className="font-mono">{totalUtxos}</span></div>
-              <div className="flex justify-between"><span>Total balance</span><span className="font-mono">{satsToTxc(totalSats)} TXC</span></div>
-              <div className="flex justify-between"><span>Estimated fee ({feeRate} sat/vB)</span><span className="font-mono">{satsToTxc(estFee)} TXC</span></div>
+              <div className="flex justify-between"><span>Total balance</span><span className="font-mono">{satsToTxc(totalSats)} ISK</span></div>
+              <div className="flex justify-between"><span>Estimated fee ({feeRate} sat/vB)</span><span className="font-mono">{satsToTxc(estFee)} ISK</span></div>
               <div className="mt-1 flex justify-between border-t border-border pt-1 font-medium">
                 <span>You will receive</span>
-                <span className="font-mono">{satsToTxc(Math.max(0, estSend))} TXC</span>
+                <span className="font-mono">{satsToTxc(Math.max(0, estSend))} ISK</span>
               </div>
             </div>
 
@@ -2576,7 +2576,7 @@ function SweepDialog({
             <DialogFooter>
               <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
               <Button onClick={sweep} disabled={fundedKeys.length === 0 || estSend <= 546}>
-                Sweep {satsToTxc(Math.max(0, estSend))} TXC
+                Sweep {satsToTxc(Math.max(0, estSend))} ISK
               </Button>
             </DialogFooter>
           </div>

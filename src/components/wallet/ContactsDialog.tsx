@@ -168,7 +168,7 @@ function ContactForm({
       const trimmed = address.trim();
       if (!trimmed) throw new Error("Address is required");
       const ok = await validateTxcAddress(trimmed);
-      if (!ok) throw new Error("Not a valid TXC address");
+      if (!ok) throw new Error("Not a valid ISK address");
       upsertContact({ address: trimmed, label: label.trim(), notes: notes.trim() || undefined });
       toast.success(isEdit ? "Contact updated" : "Contact saved");
       onDone();
@@ -187,7 +187,7 @@ function ContactForm({
           id="c-addr"
           value={address}
           onChange={(e) => setAddress(e.target.value)}
-          placeholder="T… or txc1q…"
+          placeholder="K… or isk1q…"
           className="font-mono text-xs sm:text-sm"
           disabled={isEdit}
         />
