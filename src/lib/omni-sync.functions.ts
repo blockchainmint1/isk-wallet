@@ -192,7 +192,7 @@ export const omniSyncTick = createServerFn({ method: "POST" })
         if (rows.length > 0) {
           const { error: upErr } = await supabaseAdmin
             .from("omni_txs")
-            .upsert(rows, { onConflict: "txid" });
+            .upsert(rows as never, { onConflict: "txid" });
           if (upErr) console.error("[omni-sync] upsert", upErr);
           else inserted += rows.length;
         }
@@ -208,7 +208,7 @@ export const omniSyncTick = createServerFn({ method: "POST" })
       } else {
         patch.lowest_scanned = startBlock;
       }
-      await supabaseAdmin.from("omni_sync_state").update(patch).eq("id", 1);
+      await supabaseAdmin.from("omni_sync_state").update(patch as never).eq("id", 1);
 
       // Safety net: always upsert each property's creation tx — some Omni
       // forks don't surface creation txs via omni_listblockstransactions.
@@ -231,7 +231,7 @@ export const omniSyncTick = createServerFn({ method: "POST" })
           if (createRows.length > 0) {
             const { error: cErr } = await supabaseAdmin
               .from("omni_txs")
-              .upsert(createRows, { onConflict: "txid" });
+              .upsert(createRows as never, { onConflict: "txid" });
             if (cErr) console.error("[omni-sync] creation upsert", cErr);
             else inserted += createRows.length;
           }
