@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { Scanner } from "@yudiel/react-qr-scanner";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download } from "lucide-react";
+import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { devError } from "@/lib/txc/log";
 import {
@@ -36,8 +36,9 @@ import {
   verifyMessage,
   type AccountKey,
 } from "@/lib/txc/wallet";
-import { esplora, addressBalanceSats, partitionMatureUtxos, type Tx, type Utxo } from "@/lib/txc/esplora";
+import { esplora, addressBalanceSats, partitionMatureUtxos, type AddressInfo, type Tx, type Utxo } from "@/lib/txc/esplora";
 import { satsToTxc, txcToSats, formatTxc } from "@/lib/txc/units";
+import { fetchTxcPrice, formatUsd, satsToUsd } from "@/lib/txc/price";
 import {
   TXC_DEFAULT_FEE_RATE,
   TXC_DUST_SATS,
@@ -571,7 +572,94 @@ function CreateOrImportScreen({
   );
 }
 
+/* ───────────────────────── Price + network stats ───────────────────────── */
+
+function useTxcPrice(): number | null {
+  const [usd, setUsd] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      const p = await fetchTxcPrice();
+      if (alive) setUsd(p?.USD ?? null);
+    };
+    tick();
+    const id = setInterval(tick, 60_000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  return usd;
+}
+
+function useNetworkStats(): { tip: number | null; feeRate: number | null } {
+  const [tip, setTip] = useState<number | null>(null);
+  const [feeRate, setFeeRate] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const [h, r] = await Promise.all([esplora.tipHeight(), esplora.feeRates()]);
+        if (!alive) return;
+        setTip(typeof h === "number" ? h : Number(h));
+        setFeeRate(Math.max(r.halfHourFee ?? r.hourFee ?? 2, 1));
+      } catch {/* keep prior values */}
+    };
+    tick();
+    const id = setInterval(tick, 30_000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  return { tip, feeRate };
+}
+
+function StatTile({
+  icon, label, value, sub,
+}: { icon: ReactNode; label: string; value: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="rounded-md border border-border bg-card/50 p-3">
+      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+        {icon} {label}
+      </div>
+      <div className="mt-1 text-lg font-semibold leading-tight tabular-nums">{value}</div>
+      {sub && <div className="text-[11px] text-muted-foreground leading-tight">{sub}</div>}
+    </div>
+  );
+}
+
+function NetworkStatsCard({ accountCount, importedCount }: { accountCount: number; importedCount: number }) {
+  const usd = useTxcPrice();
+  const { tip, feeRate } = useNetworkStats();
+  const seedCount = Math.max(0, accountCount - importedCount);
+  return (
+    <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <StatTile
+        icon={<DollarSign className="h-3 w-3" />}
+        label="TXC price"
+        value={usd != null ? formatUsd(usd) : "—"}
+        sub="per TXC"
+      />
+      <StatTile
+        icon={<Hash className="h-3 w-3" />}
+        label="Block height"
+        value={tip != null ? tip.toLocaleString() : "—"}
+        sub="network tip"
+      />
+      <StatTile
+        icon={<Gauge className="h-3 w-3" />}
+        label="Fee rate"
+        value={feeRate != null ? feeRate : "—"}
+        sub="sat/vB"
+      />
+      <StatTile
+        icon={<Activity className="h-3 w-3" />}
+        label="Addresses"
+        value={accountCount}
+        sub={`${seedCount} seed · ${importedCount} imported`}
+      />
+    </div>
+  );
+}
+
 /* ───────────────────────── Main wallet ───────────────────────── */
+
+
 
 function WalletScreen({
   session,
@@ -735,8 +823,12 @@ function WalletScreen({
     </div>
   );
 
+  const importedCount = accounts.filter((a) => a.index === -1).length;
+
   return (
-    <div className="grid gap-6 md:grid-cols-[260px_1fr]">
+    <>
+      <NetworkStatsCard accountCount={accounts.length} importedCount={importedCount} />
+      <div className="grid gap-6 md:grid-cols-[260px_1fr]">
       {/* Mobile: collapsible account switcher */}
       <div className="md:hidden">
         <button
@@ -771,6 +863,7 @@ function WalletScreen({
         onImportWifBulk={onImportWifBulk}
       />
     </div>
+    </>
   );
 }
 
@@ -780,17 +873,20 @@ function WalletScreen({
 
 function AccountPanel({ account }: { account: AccountKey }) {
   const [balance, setBalance] = useState<{ confirmed: number; unconfirmed: number; total: number } | null>(null);
+  const [info, setInfo] = useState<AddressInfo | null>(null);
   const [txs, setTxs] = useState<Tx[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const usd = useTxcPrice();
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [info, history] = await Promise.all([
+      const [next, history] = await Promise.all([
         esplora.addressInfo(account.address),
         esplora.addressTxs(account.address),
       ]);
-      setBalance(addressBalanceSats(info));
+      setInfo(next);
+      setBalance(addressBalanceSats(next));
       setTxs(history);
     } catch (e) {
       devError(e);
@@ -839,6 +935,11 @@ function AccountPanel({ account }: { account: AccountKey }) {
           <CardTitle className="text-4xl font-semibold tracking-tight">
             {balance ? satsToTxc(balance.total) : "—"}{" "}
             <span className="text-base font-normal text-muted-foreground">TXC</span>
+            {balance && usd != null && (
+              <span className="ml-2 align-middle text-base font-normal text-muted-foreground">
+                ≈ {formatUsd(satsToUsd(balance.total, usd) ?? 0)}
+              </span>
+            )}
           </CardTitle>
           {balance && balance.unconfirmed !== 0 && (
             <p className="text-xs text-muted-foreground">
@@ -846,7 +947,36 @@ function AccountPanel({ account }: { account: AccountKey }) {
             </p>
           )}
         </CardHeader>
+        {info && (
+          <CardContent className="pt-0">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <StatTile
+                icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
+                label="Received tx"
+                value={info.chain_stats.funded_txo_count.toLocaleString()}
+              />
+              <StatTile
+                icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
+                label="Sent tx"
+                value={info.chain_stats.spent_txo_count.toLocaleString()}
+              />
+              <StatTile
+                icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
+                label="Total received"
+                value={`${satsToTxc(info.chain_stats.funded_txo_sum)} TXC`}
+                sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.funded_txo_sum, usd) ?? 0) : undefined}
+              />
+              <StatTile
+                icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
+                label="Total sent"
+                value={`${satsToTxc(info.chain_stats.spent_txo_sum)} TXC`}
+                sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.spent_txo_sum, usd) ?? 0) : undefined}
+              />
+            </div>
+          </CardContent>
+        )}
       </Card>
+
 
       <Tabs defaultValue="receive">
         <TabsList className="grid w-full grid-cols-4">
