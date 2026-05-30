@@ -367,12 +367,9 @@ export function Wallet() {
           </div>
         )}
         {(stage === "unlock" || stage === "create" || stage === "import" || stage === "restore") && (
-          <>
-            <LegacyDetectBanner />
-            <LegacyMigrationCard
-              onAddToVault={(passphrase, items) => importWifBulk(passphrase, items)}
-            />
-          </>
+          <LegacyMigrationCard
+            onAddToVault={(passphrase, items) => importWifBulk(passphrase, items)}
+          />
         )}
         {stage === "unlock" && (
           <UnlockScreen
