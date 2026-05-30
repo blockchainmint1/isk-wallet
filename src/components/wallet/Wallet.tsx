@@ -1031,6 +1031,14 @@ function WalletScreen({
         onOpenChange={setContactsOpen}
         ownLabelByAddress={ownLabelByAddress}
       />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        accounts={accounts}
+        onChangePassphrase={onChangePassphrase}
+        onDownloadBackup={onDownloadBackup}
+        onRevealWif={onRevealWif}
+      />
     </div>
     </>
   );
