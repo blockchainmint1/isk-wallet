@@ -49,6 +49,7 @@ import {
 import { copySensitive } from "@/lib/txc/clipboard";
 import { recordFailure, recordSuccess, remainingLockMs } from "@/lib/txc/throttle";
 import { decryptLegacyBackup } from "@/lib/txc/legacy-backup";
+import { loadArchived, setArchived as persistArchived } from "@/lib/txc/archive";
 
 
 type Stage = "boot" | "unlock" | "create" | "import" | "wallet" | "storage-error";
