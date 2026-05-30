@@ -153,11 +153,13 @@ function PassphrasePanel({ onChange }: { onChange: (current: string, next: strin
 function RevealPanel({
   accounts,
   onReveal,
+  initialAddress,
 }: {
   accounts: AccountKey[];
   onReveal: (passphrase: string, address: string) => Promise<string>;
+  initialAddress?: string;
 }) {
-  const [addr, setAddr] = useState(accounts[0]?.address ?? "");
+  const [addr, setAddr] = useState(initialAddress ?? accounts[0]?.address ?? "");
   const [pass, setPass] = useState("");
   const [wif, setWif] = useState<string | null>(null);
   const [show, setShow] = useState(false);
