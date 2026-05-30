@@ -38,7 +38,7 @@ import {
   type AddressType,
 } from "@/lib/txc/wallet";
 import { esplora, addressBalanceSats, partitionMatureUtxos, type AddressInfo, type Tx, type Utxo } from "@/lib/txc/esplora";
-import { satsToTxc, txcToSats, formatTxc } from "@/lib/txc/units";
+import { satsToTxc, txcToSats, formatTxc, satsToTxcShort } from "@/lib/txc/units";
 import { fetchTxcPrice, formatUsd, satsToUsd } from "@/lib/txc/price";
 import {
   TXC_DEFAULT_FEE_RATE,
@@ -965,8 +965,8 @@ function AccountPanel({ account }: { account: AccountKey }) {
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             </Button>
           </div>
-          <CardTitle className="text-4xl font-semibold tracking-tight">
-            {balance ? satsToTxc(balance.total) : "—"}{" "}
+          <CardTitle className="text-4xl font-semibold tracking-tight tabular-nums">
+            {balance ? satsToTxcShort(balance.total) : "—"}{" "}
             <span className="text-base font-normal text-muted-foreground">TXC</span>
             {balance && usd != null && (
               <span className="ml-2 align-middle text-base font-normal text-muted-foreground">
@@ -996,13 +996,13 @@ function AccountPanel({ account }: { account: AccountKey }) {
               <StatTile
                 icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
                 label="Total received"
-                value={`${satsToTxc(info.chain_stats.funded_txo_sum)} TXC`}
+                value={`${satsToTxcShort(info.chain_stats.funded_txo_sum)} TXC`}
                 sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.funded_txo_sum, usd) ?? 0) : undefined}
               />
               <StatTile
                 icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
                 label="Total sent"
-                value={`${satsToTxc(info.chain_stats.spent_txo_sum)} TXC`}
+                value={`${satsToTxcShort(info.chain_stats.spent_txo_sum)} TXC`}
                 sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.spent_txo_sum, usd) ?? 0) : undefined}
               />
             </div>
