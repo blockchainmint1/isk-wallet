@@ -82,6 +82,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:site", content: "@Lovable" },
       { name: "twitter:title", content: "Lovable App" },
       { name: "twitter:description", content: "Iskander Express quickly deploys a functional Iskander web wallet." },
+      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/91429590-cdae-49fe-b535-6916926fc009/id-preview-69680108--252d820e-de1c-44a4-b578-2e43b058de43.lovable.app-1780136669990.png" },
+      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/91429590-cdae-49fe-b535-6916926fc009/id-preview-69680108--252d820e-de1c-44a4-b578-2e43b058de43.lovable.app-1780136669990.png" },
     ],
     links: [
       {
