@@ -51,6 +51,7 @@ import { copySensitive } from "@/lib/txc/clipboard";
 import { recordFailure, recordSuccess, remainingLockMs } from "@/lib/txc/throttle";
 import { decryptLegacyBackup } from "@/lib/txc/legacy-backup";
 import { loadArchived, setArchived as persistArchived } from "@/lib/txc/archive";
+import { loadLabels, saveLabel } from "@/lib/txc/labels";
 import { useContacts, upsertContact, getContact, type Contact } from "@/lib/txc/contacts";
 import { ContactsDialog } from "@/components/wallet/ContactsDialog";
 import { SettingsDialog } from "@/components/wallet/SettingsDialog";
@@ -92,6 +93,10 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
     } catch (e) {
       devError(`Failed to import ${imp.label}:`, e);
     }
+  }
+  const labels = loadLabels();
+  for (const a of list) {
+    if (labels[a.address]) a.label = labels[a.address];
   }
   return list;
 }
@@ -283,6 +288,21 @@ export function Wallet() {
     }
   };
 
+  // Rename an account label (browser-local storage).
+  const renameAccount = (address: string, newLabel: string) => {
+    saveLabel(address, newLabel);
+    setSession((s) =>
+      s
+        ? {
+            ...s,
+            accounts: s.accounts.map((ac) =>
+              ac.address === address ? { ...ac, label: newLabel } : ac
+            ),
+          }
+        : s
+    );
+  };
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Toaster richColors position="top-center" />
@@ -350,6 +370,7 @@ export function Wallet() {
             onChangePassphrase={changePassphrase}
             onDownloadBackup={downloadBackup}
             onRevealWif={revealWif}
+            onRenameAccount={renameAccount}
           />
         )}
       </main>
@@ -735,6 +756,7 @@ function WalletScreen({
   onChangePassphrase,
   onDownloadBackup,
   onRevealWif,
+  onRenameAccount,
 }: {
   session: WalletSession;
   onAddDerived: (passphrase: string, type: AddressType) => Promise<void>;
@@ -743,6 +765,7 @@ function WalletScreen({
   onChangePassphrase: (current: string, next: string) => Promise<void>;
   onDownloadBackup: () => void;
   onRevealWif: (passphrase: string, address: string) => Promise<string>;
+  onRenameAccount: (address: string, newLabel: string) => void;
 }) {
   const { accounts, hasMnemonic } = session;
   const [activeIdx, setActiveIdx] = useState(0);
@@ -761,6 +784,8 @@ function WalletScreen({
   const [sweepOpen, setSweepOpen] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [renamingAddress, setRenamingAddress] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
 
   const ownLabelByAddress = useMemo(() => {
     const m = new Map<string, string>();
@@ -847,7 +872,39 @@ function WalletScreen({
               className="w-full px-3 py-2 pr-9 text-left"
             >
               <div className="flex items-center justify-between text-xs gap-2">
-                <span className="font-medium truncate">{a.label}</span>
+                {renamingAddress === a.address ? (
+                  <input
+                    type="text"
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onBlur={() => {
+                      if (renameValue.trim() && renameValue.trim() !== a.label) {
+                        onRenameAccount(a.address, renameValue.trim());
+                      }
+                      setRenamingAddress(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        (e.target as HTMLInputElement).blur();
+                      } else if (e.key === "Escape") {
+                        setRenamingAddress(null);
+                      }
+                    }}
+                    autoFocus
+                    className="min-w-0 flex-1 rounded border border-primary bg-background px-1 py-0.5 text-xs font-medium outline-none"
+                  />
+                ) : (
+                  <span
+                    className="font-medium truncate cursor-pointer select-none"
+                    onDoubleClick={() => {
+                      setRenameValue(a.label);
+                      setRenamingAddress(a.address);
+                    }}
+                    title="Double-click to rename"
+                  >
+                    {a.label}
+                  </span>
+                )}
                 <div className="flex items-center gap-1 shrink-0">
                   <Badge
                     variant="outline"
