@@ -1114,6 +1114,8 @@ function WalletScreen({
         onChangePassphrase={onChangePassphrase}
         onDownloadBackup={onDownloadBackup}
         onRevealWif={onRevealWif}
+        initialTab={settingsTab}
+        initialAddress={settingsAddress}
       />
     </div>
     </>
