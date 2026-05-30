@@ -821,7 +821,13 @@ function WalletScreen({
   const sidebarControls = (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Accounts ({accounts.length})</h2>
+        <h2 className="text-sm font-semibold">
+          Accounts ({visibleAccounts.length}
+          {archivedCount > 0 && (
+            <span className="text-muted-foreground"> · {archivedCount} archived</span>
+          )}
+          )
+        </h2>
         <div className="flex items-center gap-1">
           {hasMnemonic && (
             <>
@@ -841,6 +847,16 @@ function WalletScreen({
           </Button>
         </div>
       </div>
+      {archivedCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowArchived((s) => !s)}
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border px-2 py-1 text-[11px] text-muted-foreground transition hover:border-foreground/30 hover:text-foreground"
+        >
+          {showArchived ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+          {showArchived ? "Hide archived" : `Show ${archivedCount} archived`}
+        </button>
+      )}
       {addOpen && (
         <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
           <Label htmlFor="addpass" className="text-xs">
