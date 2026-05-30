@@ -363,6 +363,9 @@ export function Wallet() {
             </Button>
           </div>
         )}
+        {(stage === "unlock" || stage === "create" || stage === "import" || stage === "restore") && (
+          <LegacyDetectBanner />
+        )}
         {stage === "unlock" && (
           <UnlockScreen
             onUnlocked={onUnlocked}
