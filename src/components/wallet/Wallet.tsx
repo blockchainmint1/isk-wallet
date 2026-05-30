@@ -935,6 +935,11 @@ function AccountPanel({ account }: { account: AccountKey }) {
           <CardTitle className="text-4xl font-semibold tracking-tight">
             {balance ? satsToTxc(balance.total) : "—"}{" "}
             <span className="text-base font-normal text-muted-foreground">TXC</span>
+            {balance && usd != null && (
+              <span className="ml-2 align-middle text-base font-normal text-muted-foreground">
+                ≈ {formatUsd(satsToUsd(balance.total, usd) ?? 0)}
+              </span>
+            )}
           </CardTitle>
           {balance && balance.unconfirmed !== 0 && (
             <p className="text-xs text-muted-foreground">
@@ -942,7 +947,36 @@ function AccountPanel({ account }: { account: AccountKey }) {
             </p>
           )}
         </CardHeader>
+        {info && (
+          <CardContent className="pt-0">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <StatTile
+                icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
+                label="Received tx"
+                value={info.chain_stats.funded_txo_count.toLocaleString()}
+              />
+              <StatTile
+                icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
+                label="Sent tx"
+                value={info.chain_stats.spent_txo_count.toLocaleString()}
+              />
+              <StatTile
+                icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
+                label="Total received"
+                value={`${satsToTxc(info.chain_stats.funded_txo_sum)} TXC`}
+                sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.funded_txo_sum, usd) ?? 0) : undefined}
+              />
+              <StatTile
+                icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
+                label="Total sent"
+                value={`${satsToTxc(info.chain_stats.spent_txo_sum)} TXC`}
+                sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.spent_txo_sum, usd) ?? 0) : undefined}
+              />
+            </div>
+          </CardContent>
+        )}
       </Card>
+
 
       <Tabs defaultValue="receive">
         <TabsList className="grid w-full grid-cols-4">
