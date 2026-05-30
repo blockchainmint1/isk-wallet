@@ -288,6 +288,21 @@ export function Wallet() {
     }
   };
 
+  // Rename an account label (browser-local storage).
+  const renameAccount = (address: string, newLabel: string) => {
+    saveLabel(address, newLabel);
+    setSession((s) =>
+      s
+        ? {
+            ...s,
+            accounts: s.accounts.map((ac) =>
+              ac.address === address ? { ...ac, label: newLabel } : ac
+            ),
+          }
+        : s
+    );
+  };
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Toaster richColors position="top-center" />
