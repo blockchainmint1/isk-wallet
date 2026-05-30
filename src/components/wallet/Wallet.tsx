@@ -854,7 +854,49 @@ function WalletScreen({
               className="w-full px-3 py-2 pr-9 text-left"
             >
               <div className="flex items-center justify-between text-xs gap-2">
-                <span className="font-medium truncate">{a.label}</span>
+                {renamingAddress === a.address ? (
+                  <input
+                    type="text"
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onBlur={() => {
+                      if (renameValue.trim() && renameValue.trim() !== a.label) {
+                        saveLabel(a.address, renameValue.trim());
+                        setSession((s) =>
+                          s
+                            ? {
+                                ...s,
+                                accounts: s.accounts.map((ac) =>
+                                  ac.address === a.address ? { ...ac, label: renameValue.trim() } : ac
+                                ),
+                              }
+                            : s
+                        );
+                      }
+                      setRenamingAddress(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        (e.target as HTMLInputElement).blur();
+                      } else if (e.key === "Escape") {
+                        setRenamingAddress(null);
+                      }
+                    }}
+                    autoFocus
+                    className="min-w-0 flex-1 rounded border border-primary bg-background px-1 py-0.5 text-xs font-medium outline-none"
+                  />
+                ) : (
+                  <span
+                    className="font-medium truncate cursor-pointer select-none"
+                    onDoubleClick={() => {
+                      setRenameValue(a.label);
+                      setRenamingAddress(a.address);
+                    }}
+                    title="Double-click to rename"
+                  >
+                    {a.label}
+                  </span>
+                )}
                 <div className="flex items-center gap-1 shrink-0">
                   <Badge
                     variant="outline"
