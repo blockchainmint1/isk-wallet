@@ -954,7 +954,7 @@ function WalletScreen({
 
       <section className="min-w-0">
         {active ? (
-          <AccountPanel key={active.address} account={active} />
+          <AccountPanel key={active.address} account={active} ownLabelByAddress={ownLabelByAddress} />
         ) : (
           <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
             All accounts are archived. Click <span className="font-medium">Show archived</span> in the sidebar to bring them back.
@@ -968,6 +968,11 @@ function WalletScreen({
         destination={accounts[0].address}
         destinationLabel={accounts[0].label}
         onImportWifBulk={onImportWifBulk}
+      />
+      <ContactsDialog
+        open={contactsOpen}
+        onOpenChange={setContactsOpen}
+        ownLabelByAddress={ownLabelByAddress}
       />
     </div>
     </>
