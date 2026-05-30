@@ -896,15 +896,41 @@ function WalletScreen({
 
   const [archived, setArchivedState] = useState<Set<string>>(() => loadArchived());
   const [showArchived, setShowArchived] = useState(false);
+  const [order, setOrder] = useState<string[]>(() => loadOrder());
+  const [dragAddr, setDragAddr] = useState<string | null>(null);
+  const [dragOverAddr, setDragOverAddr] = useState<string | null>(null);
+
+  const orderedAccounts = useMemo(() => applyOrder(accounts, order), [accounts, order]);
 
   const visibleAccounts = useMemo(
-    () => (showArchived ? accounts : accounts.filter((a) => !archived.has(a.address))),
-    [accounts, archived, showArchived],
+    () => (showArchived ? orderedAccounts : orderedAccounts.filter((a) => !archived.has(a.address))),
+    [orderedAccounts, archived, showArchived],
   );
   const archivedCount = useMemo(
     () => accounts.reduce((n, a) => n + (archived.has(a.address) ? 1 : 0), 0),
     [accounts, archived],
   );
+
+  const reorder = useCallback((fromAddr: string, toAddr: string) => {
+    if (fromAddr === toAddr) return;
+    // Build full ordering from current ordered accounts so unknowns get placed too.
+    const current = orderedAccounts.map((a) => a.address);
+    const from = current.indexOf(fromAddr);
+    const to = current.indexOf(toAddr);
+    if (from < 0 || to < 0) return;
+    const next = [...current];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    setOrder(next);
+    saveOrder(next);
+    // Keep the active account selected after reorder.
+    const activeAddr = visibleAccounts[activeIdx]?.address;
+    if (activeAddr) {
+      const nextVisible = (showArchived ? next : next.filter((a) => !archived.has(a)));
+      const newIdx = nextVisible.indexOf(activeAddr);
+      if (newIdx >= 0) setActiveIdx(newIdx);
+    }
+  }, [orderedAccounts, visibleAccounts, activeIdx, archived, showArchived]);
 
   const toggleArchive = (address: string) => {
     const next = persistArchived(address, !archived.has(address));
