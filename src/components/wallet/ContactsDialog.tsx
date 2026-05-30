@@ -187,7 +187,7 @@ function ContactForm({
           id="c-addr"
           value={address}
           onChange={(e) => setAddress(e.target.value)}
-          placeholder="T… or txc1q…"
+          placeholder="K… or isk1q…"
           className="font-mono text-xs sm:text-sm"
           disabled={isEdit}
         />
