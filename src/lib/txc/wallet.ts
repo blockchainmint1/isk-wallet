@@ -235,7 +235,13 @@ export async function validateTxcAddress(addr: string): Promise<boolean> {
   }
 }
 
-// Build, sign, and broadcast a P2PKH spend (1+ recipients).
+/** Conservative vbyte cost for one input of the given type. */
+function inputVBytes(type: AddressType): number {
+  return type === "segwit" ? 68 : 148;
+}
+
+// Build, sign, and broadcast a spend from a single account (1+ recipients).
+// Handles both legacy P2PKH and native SegWit P2WPKH inputs.
 export async function buildAndSign(args: {
   account: AccountKey;
   utxos: { txid: string; vout: number; value: number }[];
@@ -247,24 +253,33 @@ export async function buildAndSign(args: {
   if (outputs.length === 0) throw new Error("No outputs");
   const signer = await account.getSigner();
 
-  // Fetch prev tx hex for each input (legacy P2PKH needs nonWitnessUtxo).
   const { esplora } = await import("./esplora");
-  const prevHexes = await Promise.all(
-    utxos.map((u) => esplora.txHex(u.txid)),
-  );
+  // Only legacy inputs need the full prev tx hex (nonWitnessUtxo).
+  const isSegwit = account.type === "segwit";
+  const prevHexes = isSegwit
+    ? []
+    : await Promise.all(utxos.map((u) => esplora.txHex(u.txid)));
+  const witnessScript = isSegwit ? scriptFor(bitcoin, account.publicKey, "segwit") : null;
 
   const psbt = new bitcoin.Psbt({ network: TXC_NETWORK });
   utxos.forEach((u, i) => {
-    psbt.addInput({
-      hash: u.txid,
-      index: u.vout,
-      nonWitnessUtxo: hexToBytes(prevHexes[i]),
-    });
+    if (isSegwit) {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        witnessUtxo: { script: witnessScript!, value: BigInt(u.value) },
+      });
+    } else {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        nonWitnessUtxo: hexToBytes(prevHexes[i]),
+      });
+    }
   });
 
-  // Rough size estimate: 10 + 148*in + 34*(outs + 1 change)
   const numOutputs = outputs.length + 1; // assume change
-  const estVBytes = 10 + 148 * utxos.length + 34 * numOutputs;
+  const estVBytes = 11 + inputVBytes(account.type) * utxos.length + 34 * numOutputs;
   const fee = Math.max(estVBytes * feeRate, 250);
 
   const sendTotal = outputs.reduce((s, o) => s + o.amountSats, 0);
@@ -294,8 +309,7 @@ export async function buildAndSign(args: {
 }
 
 /**
- * Sweep ALL UTXOs from many accounts into a single destination address.
- * One transaction, one output (total - fee), inputs signed per-key.
+ * Sweep ALL UTXOs from many accounts (mixed types OK) into a single destination.
  */
 export async function buildAndSignSweep(args: {
   inputs: { account: AccountKey; utxos: { txid: string; vout: number; value: number }[] }[];
@@ -308,20 +322,39 @@ export async function buildAndSignSweep(args: {
   if (flat.length === 0) throw new Error("No UTXOs to sweep");
 
   const { esplora } = await import("./esplora");
-  const prevHexes = await Promise.all(flat.map((u) => esplora.txHex(u.txid)));
+  // Only need prev hex for legacy inputs.
+  const legacyIdx = flat
+    .map((f, i) => (f.account.type === "legacy" ? i : -1))
+    .filter((i) => i >= 0);
+  const legacyHexes = await Promise.all(
+    legacyIdx.map((i) => esplora.txHex(flat[i].txid)),
+  );
+  const hexByIdx = new Map<number, string>();
+  legacyIdx.forEach((i, k) => hexByIdx.set(i, legacyHexes[k]));
 
   const psbt = new bitcoin.Psbt({ network: TXC_NETWORK });
   flat.forEach((u, i) => {
-    psbt.addInput({
-      hash: u.txid,
-      index: u.vout,
-      nonWitnessUtxo: hexToBytes(prevHexes[i]),
-    });
+    if (u.account.type === "segwit") {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        witnessUtxo: {
+          script: scriptFor(bitcoin, u.account.publicKey, "segwit"),
+          value: BigInt(u.value),
+        },
+      });
+    } else {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        nonWitnessUtxo: hexToBytes(hexByIdx.get(i)!),
+      });
+    }
   });
 
   const totalIn = flat.reduce((s, u) => s + u.value, 0);
-  // single output sweep: 10 + 148*in + 34*1
-  const estVBytes = 10 + 148 * flat.length + 34;
+  const inputCost = flat.reduce((s, u) => s + inputVBytes(u.account.type), 0);
+  const estVBytes = 11 + inputCost + 34;
   const fee = Math.max(estVBytes * feeRate, 250);
   const sendAmount = totalIn - fee;
   if (sendAmount < 546) throw new Error("Total balance too small to cover fee");
@@ -342,6 +375,7 @@ export async function buildAndSignSweep(args: {
   const tx = psbt.extractTransaction();
   return { hex: tx.toHex(), feeSats: fee, totalIn, sendAmount };
 }
+
 
 /* ───── BIP137-style sign/verify message (Bitcoin/Litecoin compatible) ───── */
 
