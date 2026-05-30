@@ -13,6 +13,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight, Archive, ArchiveRestore, BookUser, Settings, ShieldAlert, ArrowLeftRight, Key, GripVertical } from "lucide-react";
 import { loadOrder, saveOrder, applyOrder } from "@/lib/txc/order";
 import { LegacyDetectBanner } from "@/components/wallet/LegacyDetectBanner";
+import { LegacyMigrationCard } from "@/components/wallet/LegacyMigrationCard";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { devError } from "@/lib/txc/log";
 import {
@@ -366,7 +367,12 @@ export function Wallet() {
           </div>
         )}
         {(stage === "unlock" || stage === "create" || stage === "import" || stage === "restore") && (
-          <LegacyDetectBanner />
+          <>
+            <LegacyDetectBanner />
+            <LegacyMigrationCard
+              onAddToVault={(passphrase, items) => importWifBulk(passphrase, items)}
+            />
+          </>
         )}
         {stage === "unlock" && (
           <UnlockScreen
