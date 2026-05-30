@@ -5,17 +5,17 @@ import { Wallet } from "@/components/wallet/Wallet";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "TEXITcoin Wallet" },
+      { title: "Iskander Wallet" },
       {
         name: "description",
         content:
-          "A non-custodial, browser-based wallet for TEXITcoin (TXC). Your keys never leave this device.",
+          "A non-custodial, browser-based wallet for Iskander (ISK). Your keys never leave this device.",
       },
-      { property: "og:title", content: "TEXITcoin Wallet" },
+      { property: "og:title", content: "Iskander Wallet" },
       {
         property: "og:description",
         content:
-          "Non-custodial TEXITcoin (TXC) wallet — create, import, send, and receive directly in your browser.",
+          "Non-custodial Iskander (ISK) wallet — create, import, send, and receive directly in your browser.",
       },
     ],
   }),
