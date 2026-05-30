@@ -682,13 +682,14 @@ function WalletScreen({
   onImportWifBulk,
 }: {
   session: WalletSession;
-  onAddDerived: (passphrase: string) => Promise<void>;
+  onAddDerived: (passphrase: string, type: AddressType) => Promise<void>;
   onImportMore: (passphrase: string, value: string, label?: string) => Promise<void>;
   onImportWifBulk: (passphrase: string, items: { wif: string; label?: string }[]) => Promise<number>;
 }) {
   const { accounts, hasMnemonic } = session;
   const [activeIdx, setActiveIdx] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
+  const [addType, setAddType] = useState<AddressType>("legacy");
   const [addPass, setAddPass] = useState("");
   const [addBusy, setAddBusy] = useState(false);
 
@@ -708,8 +709,8 @@ function WalletScreen({
   const handleAdd = async () => {
     setAddBusy(true);
     try {
-      await onAddDerived(addPass);
-      toast.success("Account added");
+      await onAddDerived(addPass, addType);
+      toast.success(`${addType === "segwit" ? "SegWit" : "Legacy"} account added`);
       setAddOpen(false);
       setAddPass("");
     } catch (e) {
@@ -718,6 +719,7 @@ function WalletScreen({
       setAddBusy(false);
     }
   };
+
 
   const handleImport = async () => {
     setImpBusy(true);
