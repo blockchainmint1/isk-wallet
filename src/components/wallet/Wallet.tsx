@@ -14,6 +14,9 @@ import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, Scan
 import { loadOrder, saveOrder, applyOrder } from "@/lib/txc/order";
 
 import { LegacyMigrationCard } from "@/components/wallet/LegacyMigrationCard";
+import { MigrationScreen } from "@/components/wallet/MigrationScreen";
+import { hasLegacyWalletData } from "@/lib/txc/legacy-import";
+import { isMigrationDone } from "@/lib/txc/legacy-detect";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { devError } from "@/lib/txc/log";
 import {
@@ -63,7 +66,7 @@ import { SettingsDialog } from "@/components/wallet/SettingsDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 
-type Stage = "boot" | "unlock" | "create" | "import" | "restore" | "wallet" | "storage-error";
+type Stage = "boot" | "migrate" | "unlock" | "create" | "import" | "restore" | "wallet" | "storage-error";
 
 // In-memory derived wallet state — never contains mnemonic or passphrase.
 interface WalletSession {
@@ -131,7 +134,13 @@ export function Wallet() {
 
   useEffect(() => {
     try {
-      setStage(hasVault() ? "unlock" : "create");
+      const vaultThere = hasVault();
+      // Forced migration only when there's NO vault yet but legacy data exists.
+      if (!vaultThere && hasLegacyWalletData() && !isMigrationDone()) {
+        setStage("migrate");
+      } else {
+        setStage(vaultThere ? "unlock" : "create");
+      }
     } catch (e) {
       devError("Boot failed:", e);
       setStorageError(
@@ -366,16 +375,17 @@ export function Wallet() {
             </Button>
           </div>
         )}
-        {(stage === "unlock" || stage === "create" || stage === "import" || stage === "restore") && (
-          <LegacyMigrationCard
-            onAddToVault={(passphrase, items) => importWifBulk(passphrase, items)}
-          />
-        )}
+        {stage === "migrate" && <MigrationScreen />}
         {stage === "unlock" && (
-          <UnlockScreen
-            onUnlocked={onUnlocked}
-            onCreate={() => setStage("create")}
-          />
+          <>
+            <LegacyMigrationCard
+              onAddToVault={(passphrase, items) => importWifBulk(passphrase, items)}
+            />
+            <UnlockScreen
+              onUnlocked={onUnlocked}
+              onCreate={() => setStage("create")}
+            />
+          </>
         )}
         {(stage === "create" || stage === "import" || stage === "restore") && (
           <CreateOrImportScreen
