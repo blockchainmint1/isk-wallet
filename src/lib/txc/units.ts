@@ -30,3 +30,15 @@ export function txcToSats(txc: string): number {
 export function formatTxc(sats: number | bigint): string {
   return `${satsToTxc(sats)} TXC`;
 }
+
+/** Compact display: thousands-separated, max N decimals (default 3), trailing zeros trimmed. */
+export function satsToTxcShort(sats: number | bigint, maxDecimals = 3): string {
+  const full = satsToTxc(sats);
+  const neg = full.startsWith("-");
+  const body = neg ? full.slice(1) : full;
+  const [whole, frac = ""] = body.split(".");
+  const wholeFmt = BigInt(whole).toLocaleString();
+  const fracTrimmed = frac.slice(0, maxDecimals).replace(/0+$/, "");
+  const out = fracTrimmed ? `${wholeFmt}.${fracTrimmed}` : wholeFmt;
+  return neg ? `-${out}` : out;
+}
