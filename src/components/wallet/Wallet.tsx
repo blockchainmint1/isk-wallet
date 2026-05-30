@@ -94,6 +94,10 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
       devError(`Failed to import ${imp.label}:`, e);
     }
   }
+  const labels = loadLabels();
+  for (const a of list) {
+    if (labels[a.address]) a.label = labels[a.address];
+  }
   return list;
 }
 
