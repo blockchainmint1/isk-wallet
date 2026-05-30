@@ -16,6 +16,7 @@ import { devError } from "@/lib/txc/log";
 import {
   encryptJson,
   decryptJson,
+  type EncryptedBlob,
 } from "@/lib/txc/crypto";
 import {
   hasVault,
