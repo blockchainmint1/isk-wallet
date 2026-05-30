@@ -1412,18 +1412,28 @@ function SendPanel({
           <div className="space-y-3">
             {recipients.map((r, i) => (
               <div key={i} className="rounded-md border border-border bg-muted/20 p-3 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <Label className="text-xs">Recipient {i + 1}</Label>
-                  {recipients.length > 1 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-destructive hover:text-destructive"
-                      onClick={() => setRecipients((rs) => rs.filter((_, idx) => idx !== i))}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-1">
+                    {(() => {
+                      const match = r.address.trim()
+                        ? getContact(r.address.trim())?.label ?? ownLabelByAddress.get(r.address.trim())
+                        : null;
+                      return match ? (
+                        <Badge variant="secondary" className="text-[10px]">{match}</Badge>
+                      ) : null;
+                    })()}
+                    {recipients.length > 1 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => setRecipients((rs) => rs.filter((_, idx) => idx !== i))}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
                 <div className="flex gap-2">
                   <Input
@@ -1431,6 +1441,10 @@ function SendPanel({
                     onChange={(e) => updateRecipient(i, { address: e.target.value })}
                     placeholder="T…"
                     className="font-mono text-xs sm:text-sm"
+                  />
+                  <ContactsPicker
+                    contacts={contacts}
+                    onPick={(addr) => updateRecipient(i, { address: addr })}
                   />
                   <Button variant="outline" size="icon" onClick={() => setScanningIdx(scanningIdx === i ? null : i)}>
                     <ScanLine className="h-4 w-4" />
