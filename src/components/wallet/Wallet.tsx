@@ -375,16 +375,17 @@ export function Wallet() {
             </Button>
           </div>
         )}
-        {(stage === "unlock" || stage === "create" || stage === "import" || stage === "restore") && (
-          <LegacyMigrationCard
-            onAddToVault={(passphrase, items) => importWifBulk(passphrase, items)}
-          />
-        )}
+        {stage === "migrate" && <MigrationScreen />}
         {stage === "unlock" && (
-          <UnlockScreen
-            onUnlocked={onUnlocked}
-            onCreate={() => setStage("create")}
-          />
+          <>
+            <LegacyMigrationCard
+              onAddToVault={(passphrase, items) => importWifBulk(passphrase, items)}
+            />
+            <UnlockScreen
+              onUnlocked={onUnlocked}
+              onCreate={() => setStage("create")}
+            />
+          </>
         )}
         {(stage === "create" || stage === "import" || stage === "restore") && (
           <CreateOrImportScreen
