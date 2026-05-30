@@ -87,7 +87,7 @@ function downloadBlob(filename: string, contents: string, mime = "text/plain") {
 function downloadEncryptedVault(blob: EncryptedBlob) {
   const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   downloadBlob(
-    `txc-wallet-migration-backup-${ts}.json`,
+    `isk-wallet-migration-backup-${ts}.json`,
     JSON.stringify(blob, null, 2),
     "application/json",
   );
@@ -244,7 +244,7 @@ export function MigrationScreen({ onDone }: Props) {
       `First address (SegWit): ${newAddress}\n\n` +
       `Mnemonic (12 words):\n${newMnemonic}\n\n` +
       `Keep this file OFFLINE. Anyone with these words can spend your coins.\n`;
-    downloadBlob(`txc-wallet-recovery-${ts}.txt`, txt);
+    downloadBlob(`isk-wallet-recovery-${ts}.txt`, txt);
     toast.success("Recovery file downloaded");
   };
 
@@ -441,7 +441,7 @@ export function MigrationScreen({ onDone }: Props) {
             </CardTitle>
           </div>
           <CardDescription>
-            We found encrypted keys left by an older TXC wallet that ran on this
+            We found encrypted keys left by an older Iskander wallet that ran on this
             same URL. To protect your funds you must complete this migration
             before using the new wallet.
           </CardDescription>

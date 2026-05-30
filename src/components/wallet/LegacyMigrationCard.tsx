@@ -108,7 +108,7 @@ export function LegacyMigrationCard({ onAddToVault, onMigrated }: Props) {
           <CardTitle className="text-base">Previous wallet data detected</CardTitle>
         </div>
         <CardDescription>
-          We found encrypted keys left by an older TXC wallet at this URL. You
+          We found encrypted keys left by an older Iskander wallet at this URL. You
           can merge them into your existing vault, or discard them.
         </CardDescription>
       </CardHeader>

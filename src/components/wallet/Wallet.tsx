@@ -120,7 +120,7 @@ function triggerVaultDownload(): void {
   const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `txc-wallet-backup-${ts}.json`;
+  a.download = `isk-wallet-backup-${ts}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -740,7 +740,7 @@ function CreateOrImportScreen({
                 <p className="mt-1 text-xs text-muted-foreground">Loaded: {restoreFileName}</p>
               )}
               <p className="mt-2 text-xs text-muted-foreground">
-                Select the <code>txc-wallet-backup-*.json</code> file you saved via Settings → Backup.
+                Select the <code>isk-wallet-backup-*.json</code> file you saved via Settings → Backup.
                 The file is encrypted; nothing leaves your browser.
               </p>
             </div>
