@@ -1207,11 +1207,14 @@ function SendPanel({
   account,
   balance,
   onSent,
+  ownLabelByAddress,
 }: {
   account: AccountKey;
   balance: number;
   onSent: () => void;
+  ownLabelByAddress: Map<string, string>;
 }) {
+  const contacts = useContacts();
   const [mode, setMode] = useState<"wizard" | "command">("wizard");
   const [recipients, setRecipients] = useState<Recipient[]>([{ address: "", amount: "" }]);
   const [command, setCommand] = useState("");
