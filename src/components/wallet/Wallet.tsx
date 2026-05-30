@@ -761,39 +761,60 @@ function WalletScreen({
     );
   }
 
-  const active = accounts[activeIdx];
+  const active = visibleAccounts[activeIdx] ?? visibleAccounts[0];
 
   const accountList = (
     <div className="space-y-1">
-      {accounts.map((a, i) => (
-        <button
-          key={a.address + i}
-          onClick={() => { setActiveIdx(i); setMobileListOpen(false); }}
-          className={`w-full rounded-md border px-3 py-2 text-left transition ${
-            i === activeIdx
-              ? "border-primary bg-primary/5"
-              : "border-border hover:border-foreground/30"
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs gap-2">
-            <span className="font-medium truncate">{a.label}</span>
-            <div className="flex items-center gap-1 shrink-0">
-              <Badge
-                variant="outline"
-                className={a.type === "segwit"
-                  ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
-                  : "border-amber-500/40 text-amber-700 dark:text-amber-400"}
-              >
-                {a.type === "segwit" ? "SegWit" : "Legacy"}
-              </Badge>
-              {a.index === -1 && <Badge variant="secondary">WIF</Badge>}
-            </div>
+      {visibleAccounts.map((a, i) => {
+        const isArchived = archived.has(a.address);
+        return (
+          <div
+            key={a.address + i}
+            className={`group relative rounded-md border transition ${
+              i === activeIdx
+                ? "border-primary bg-primary/5"
+                : "border-border hover:border-foreground/30"
+            } ${isArchived ? "opacity-60" : ""}`}
+          >
+            <button
+              type="button"
+              onClick={() => { setActiveIdx(i); setMobileListOpen(false); }}
+              className="w-full px-3 py-2 pr-9 text-left"
+            >
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="font-medium truncate">{a.label}</span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Badge
+                    variant="outline"
+                    className={a.type === "segwit"
+                      ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                      : "border-amber-500/40 text-amber-700 dark:text-amber-400"}
+                  >
+                    {a.type === "segwit" ? "SegWit" : "Legacy"}
+                  </Badge>
+                  {a.index === -1 && <Badge variant="secondary">WIF</Badge>}
+                </div>
+              </div>
+              <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+                {a.address}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); toggleArchive(a.address); }}
+              title={isArchived ? "Unarchive (show in main list)" : "Archive (hide from main list)"}
+              className="absolute right-1.5 top-1.5 rounded p-1 text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground group-hover:opacity-100 focus:opacity-100"
+            >
+              {isArchived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+            </button>
           </div>
-          <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-            {a.address}
-          </div>
-        </button>
-      ))}
+        );
+      })}
+      {visibleAccounts.length === 0 && (
+        <p className="rounded-md border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
+          All accounts are archived.
+        </p>
+      )}
     </div>
   );
 
