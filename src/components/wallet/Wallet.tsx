@@ -104,6 +104,23 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
 }
 
 
+function triggerVaultDownload(): void {
+  if (typeof window === "undefined") return;
+  const blob = loadVault();
+  if (!blob) return;
+  const text = JSON.stringify(blob, null, 2);
+  const file = new Blob([text], { type: "application/json" });
+  const url = URL.createObjectURL(file);
+  const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `txc-wallet-backup-${ts}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function Wallet() {
   const [stage, setStage] = useState<Stage>("boot");
   const [session, setSession] = useState<WalletSession | null>(null);
@@ -163,6 +180,8 @@ export function Wallet() {
     };
     const newBlob = await encryptJson(updated, passphrase);
     saveVault(newBlob);
+    triggerVaultDownload();
+    toast.success("Encrypted backup downloaded — keep it safe");
     (updated as { mnemonic?: string }).mnemonic = undefined;
     (v as { mnemonic?: string }).mnemonic = undefined;
     setSession((s) =>
@@ -197,6 +216,8 @@ export function Wallet() {
 
     const newBlob = await encryptJson(updated, passphrase);
     saveVault(newBlob);
+    triggerVaultDownload();
+    toast.success("Encrypted backup downloaded — keep it safe");
     (updated as { mnemonic?: string }).mnemonic = undefined;
     (v as { mnemonic?: string }).mnemonic = undefined;
     setSession((s) =>
@@ -238,6 +259,8 @@ export function Wallet() {
     }
     const newBlob = await encryptJson(updated, passphrase);
     saveVault(newBlob);
+    triggerVaultDownload();
+    toast.success("Encrypted backup downloaded — keep it safe");
     (updated as { mnemonic?: string }).mnemonic = undefined;
     (v as { mnemonic?: string }).mnemonic = undefined;
     setSession((s) => (s ? { ...s, accounts: [...s.accounts, ...newAccounts] } : s));
@@ -260,20 +283,9 @@ export function Wallet() {
   // Download the encrypted vault blob exactly as it sits in localStorage.
   // No passphrase required to read it — it's already encrypted.
   const downloadBackup = (): void => {
-    const blob = loadVault();
-    if (!blob) throw new Error("Vault missing");
-    const text = JSON.stringify(blob, null, 2);
-    const file = new Blob([text], { type: "application/json" });
-    const url = URL.createObjectURL(file);
-    const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `txc-wallet-backup-${ts}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    triggerVaultDownload();
   };
+
 
   // Reveal the WIF private key for a single address. Always requires passphrase.
   const revealWif = async (passphrase: string, address: string): Promise<string> => {
@@ -568,6 +580,8 @@ function CreateOrImportScreen({
 
       const blob = await encryptJson(payload, pass1);
       saveVault(blob);
+      triggerVaultDownload();
+      toast.success("Encrypted backup downloaded — keep it safe");
       onCreated(payload);
       // Scrub sensitive locals from this component.
       setMnemonic("");
