@@ -705,6 +705,13 @@ function WalletScreen({
 
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const [sweepOpen, setSweepOpen] = useState(false);
+  const [contactsOpen, setContactsOpen] = useState(false);
+
+  const ownLabelByAddress = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const a of accounts) m.set(a.address, a.label);
+    return m;
+  }, [accounts]);
 
   const [archived, setArchivedState] = useState<Set<string>>(() => loadArchived());
   const [showArchived, setShowArchived] = useState(false);
