@@ -337,10 +337,10 @@ export function Wallet() {
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
           <div className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary font-bold text-primary-foreground">
-              T
+              K
             </div>
             <div>
-              <h1 className="text-base font-semibold leading-tight">TEXITcoin Wallet</h1>
+              <h1 className="text-base font-semibold leading-tight">Iskander Wallet</h1>
               <p className="text-xs text-muted-foreground leading-tight">
                 Non-custodial · Browser-only
               </p>
