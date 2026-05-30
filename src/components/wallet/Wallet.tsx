@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight, Archive, ArchiveRestore, BookUser, Settings, ShieldAlert } from "lucide-react";
+import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight, Archive, ArchiveRestore, BookUser, Settings, ShieldAlert, ArrowLeftRight, Key } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { devError } from "@/lib/txc/log";
 import {
@@ -37,6 +37,7 @@ import {
   type AccountKey,
   type AddressType,
   getAccountWif,
+  counterpartAddress,
 } from "@/lib/txc/wallet";
 import { esplora, addressBalanceSats, partitionMatureUtxos, type AddressInfo, type Tx, type Utxo } from "@/lib/txc/esplora";
 import { satsToTxc, txcToSats, formatTxc, satsToTxcShort } from "@/lib/txc/units";
@@ -784,8 +785,16 @@ function WalletScreen({
   const [sweepOpen, setSweepOpen] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"backup" | "passphrase" | "reveal">("backup");
+  const [settingsAddress, setSettingsAddress] = useState<string | undefined>(undefined);
   const [renamingAddress, setRenamingAddress] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+
+  const openReveal = useCallback((address: string) => {
+    setSettingsAddress(address);
+    setSettingsTab("reveal");
+    setSettingsOpen(true);
+  }, []);
 
   const ownLabelByAddress = useMemo(() => {
     const m = new Map<string, string>();
@@ -1069,7 +1078,17 @@ function WalletScreen({
 
       <section className="min-w-0">
         {active ? (
-          <AccountPanel key={active.address} account={active} ownLabelByAddress={ownLabelByAddress} />
+          <AccountPanel
+            key={active.address}
+            account={active}
+            ownLabelByAddress={ownLabelByAddress}
+            allAccounts={accounts}
+            onReveal={openReveal}
+            onSelectAccount={(address) => {
+              const idx = visibleAccounts.findIndex((a) => a.address === address);
+              if (idx >= 0) setActiveIdx(idx);
+            }}
+          />
         ) : (
           <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
             All accounts are archived. Click <span className="font-medium">Show archived</span> in the sidebar to bring them back.
@@ -1096,6 +1115,8 @@ function WalletScreen({
         onChangePassphrase={onChangePassphrase}
         onDownloadBackup={onDownloadBackup}
         onRevealWif={onRevealWif}
+        initialTab={settingsTab}
+        initialAddress={settingsAddress}
       />
     </div>
     </>
@@ -1106,12 +1127,37 @@ function WalletScreen({
 
 /* ───────────────────────── Account panel ───────────────────────── */
 
-function AccountPanel({ account, ownLabelByAddress }: { account: AccountKey; ownLabelByAddress: Map<string, string> }) {
+function AccountPanel({
+  account,
+  ownLabelByAddress,
+  allAccounts,
+  onReveal,
+  onSelectAccount,
+}: {
+  account: AccountKey;
+  ownLabelByAddress: Map<string, string>;
+  allAccounts: AccountKey[];
+  onReveal: (address: string) => void;
+  onSelectAccount: (address: string) => void;
+}) {
   const [balance, setBalance] = useState<{ confirmed: number; unconfirmed: number; total: number } | null>(null);
   const [info, setInfo] = useState<AddressInfo | null>(null);
   const [txs, setTxs] = useState<Tx[] | null>(null);
   const [loading, setLoading] = useState(true);
   const usd = useTxcPrice();
+  const [counterpart, setCounterpart] = useState<{ type: AddressType; address: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    counterpartAddress(account)
+      .then((c) => { if (!cancelled) setCounterpart(c); })
+      .catch(() => { if (!cancelled) setCounterpart(null); });
+    return () => { cancelled = true; };
+  }, [account]);
+
+  const counterpartAccount = counterpart
+    ? allAccounts.find((a) => a.address === counterpart.address)
+    : undefined;
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -1157,15 +1203,125 @@ function AccountPanel({ account, ownLabelByAddress }: { account: AccountKey; own
     };
   }, [refresh]);
 
+  const otherTypeLabel = counterpart?.type === "segwit" ? "SegWit" : "Legacy";
+
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <CardDescription>Balance</CardDescription>
-            <Button size="sm" variant="ghost" onClick={refresh} disabled={loading}>
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-            </Button>
+            <div className="flex items-center gap-0.5">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 w-7 p-0"
+                title="Copy address"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(account.address);
+                  toast.success("Address copied");
+                }}
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 w-7 p-0"
+                title="View address on mempool.texitcoin.org"
+                asChild
+              >
+                <a href={TXC_EXPLORER_ADDR(account.address)} target="_blank" rel="noreferrer">
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </Button>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 w-7 p-0"
+                    title={`Show ${otherTypeLabel} counterpart address`}
+                  >
+                    <ArrowLeftRight className="h-3.5 w-3.5" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-80 p-3 text-xs" align="end">
+                  <div className="mb-2 flex items-center gap-2">
+                    <Badge
+                      variant="outline"
+                      className={counterpart?.type === "segwit"
+                        ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                        : "border-amber-500/40 text-amber-700 dark:text-amber-400"}
+                    >
+                      {otherTypeLabel} counterpart
+                    </Badge>
+                  </div>
+                  <p className="mb-2 text-muted-foreground">
+                    Same private key, {otherTypeLabel.toLowerCase()} script type.
+                  </p>
+                  {counterpart ? (
+                    <>
+                      <div className="break-all rounded bg-muted/40 p-2 font-mono text-[11px]">
+                        {counterpart.address}
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(counterpart.address);
+                            toast.success("Address copied");
+                          }}
+                        >
+                          <Copy className="mr-1 h-3 w-3" /> Copy
+                        </Button>
+                        <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
+                          <a href={TXC_EXPLORER_ADDR(counterpart.address)} target="_blank" rel="noreferrer">
+                            <ExternalLink className="mr-1 h-3 w-3" /> Explorer
+                          </a>
+                        </Button>
+                        {counterpartAccount ? (
+                          <Button
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => onSelectAccount(counterpart.address)}
+                          >
+                            Switch to {counterpartAccount.label}
+                          </Button>
+                        ) : (
+                          <span className="self-center text-[10px] text-muted-foreground">
+                            Not in your wallet — derive from sidebar (+{otherTypeLabel === "SegWit" ? "SW" : "L"}) to add.
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-muted-foreground">Computing…</p>
+                  )}
+                </PopoverContent>
+              </Popover>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 w-7 p-0"
+                title="Reveal private key (WIF)"
+                onClick={() => onReveal(account.address)}
+              >
+                <Key className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 w-7 p-0"
+                title="Refresh balance"
+                onClick={refresh}
+                disabled={loading}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              </Button>
+            </div>
           </div>
           <CardTitle className="text-4xl font-semibold tracking-tight tabular-nums">
             {balance ? satsToTxcShort(balance.total) : "—"}{" "}

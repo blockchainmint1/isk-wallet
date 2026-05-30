@@ -140,6 +140,14 @@ function addressFor(
   return address;
 }
 
+/** Address derived from the same pubkey using the opposite script type. */
+export async function counterpartAddress(account: AccountKey): Promise<{ type: AddressType; address: string }> {
+  const { bitcoin } = await getLibs();
+  const otherType: AddressType = account.type === "segwit" ? "legacy" : "segwit";
+  const address = addressFor(bitcoin, account.publicKey, otherType);
+  return { type: otherType, address };
+}
+
 /** Output script (scriptPubKey) for an account's address type. Used for witnessUtxo. */
 function scriptFor(
   bitcoin: typeof import("bitcoinjs-lib"),
