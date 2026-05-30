@@ -2,15 +2,26 @@ import type { EncryptedBlob } from "./crypto";
 
 const KEY = "txc-wallet-vault-v1";
 
+export interface SeedEntry {
+  mnemonic: string;
+  label?: string;
+  /** Legacy (BIP44 / P2PKH) addresses derived from this seed. */
+  derivedCount: number;
+  /** Native SegWit (BIP84 / P2WPKH) addresses derived from this seed. */
+  segwitDerivedCount?: number;
+}
+
 export interface VaultPayload {
   // Primary HD seed.
   mnemonic?: string;
   // Additional HD seeds (each independently derives its own accounts).
-  extraSeeds?: { mnemonic: string; label?: string; derivedCount: number }[];
+  extraSeeds?: SeedEntry[];
   // Imported single-key WIFs.
-  imported?: { wif: string; label?: string }[];
+  imported?: { wif: string; label?: string; type?: "legacy" | "segwit" }[];
   // Number of derived receive addresses on the PRIMARY mnemonic.
   derivedCount: number;
+  /** Number of native SegWit (BIP84) addresses on the primary mnemonic. */
+  segwitDerivedCount?: number;
   createdAt: number;
 }
 
