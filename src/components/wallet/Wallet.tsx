@@ -16,6 +16,7 @@ import { devError } from "@/lib/txc/log";
 import {
   encryptJson,
   decryptJson,
+  type EncryptedBlob,
 } from "@/lib/txc/crypto";
 import {
   hasVault,
@@ -59,7 +60,7 @@ import { SettingsDialog } from "@/components/wallet/SettingsDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 
-type Stage = "boot" | "unlock" | "create" | "import" | "wallet" | "storage-error";
+type Stage = "boot" | "unlock" | "create" | "import" | "restore" | "wallet" | "storage-error";
 
 // In-memory derived wallet state — never contains mnemonic or passphrase.
 interface WalletSession {
@@ -355,7 +356,7 @@ export function Wallet() {
             onCreate={() => setStage("create")}
           />
         )}
-        {(stage === "create" || stage === "import") && (
+        {(stage === "create" || stage === "import" || stage === "restore") && (
           <CreateOrImportScreen
             mode={stage}
             switchMode={(m) => setStage(m)}
@@ -481,8 +482,8 @@ function CreateOrImportScreen({
   switchMode,
   onCreated,
 }: {
-  mode: "create" | "import";
-  switchMode: (m: "create" | "import") => void;
+  mode: "create" | "import" | "restore";
+  switchMode: (m: "create" | "import" | "restore") => void;
   onCreated: (v: VaultPayload) => void;
 }) {
   const [mnemonic, setMnemonic] = useState("");
@@ -492,6 +493,8 @@ function CreateOrImportScreen({
   const [showSeed, setShowSeed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [restoreBlob, setRestoreBlob] = useState<EncryptedBlob | null>(null);
+  const [restoreFileName, setRestoreFileName] = useState<string>("");
 
   useEffect(() => {
     if (mode === "create" && !mnemonic) {
@@ -502,6 +505,27 @@ function CreateOrImportScreen({
   }, [mode, mnemonic]);
 
   const save = async () => {
+    if (mode === "restore") {
+      if (!restoreBlob) return toast.error("Choose a backup file first");
+      if (!pass1) return toast.error("Enter the passphrase used to encrypt the backup");
+      setBusy(true);
+      try {
+        const payload = await decryptJson<VaultPayload>(restoreBlob, pass1);
+        saveVault(restoreBlob);
+        onCreated(payload);
+        setPass1("");
+        setPass2("");
+        setRestoreBlob(null);
+        setRestoreFileName("");
+      } catch (e) {
+        devError(e);
+        toast.error("Wrong passphrase or corrupt backup file");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     if (pass1.length < 12) return toast.error("Passphrase must be at least 12 characters");
     if (pass1 !== pass2) return toast.error("Passphrases don't match");
 
@@ -558,6 +582,23 @@ function CreateOrImportScreen({
     }
   };
 
+  const onPickBackup = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as EncryptedBlob;
+      if (!parsed || parsed.v !== 1 || !parsed.salt || !parsed.iv || !parsed.ct) {
+        throw new Error("Not a TXC wallet backup file");
+      }
+      setRestoreBlob(parsed);
+      setRestoreFileName(file.name);
+    } catch (e) {
+      setRestoreBlob(null);
+      setRestoreFileName("");
+      toast.error(e instanceof Error ? e.message : "Could not read backup file");
+    }
+  };
+
 
   return (
     <Card className="mx-auto max-w-xl">
@@ -566,14 +607,17 @@ function CreateOrImportScreen({
         <CardDescription>
           {mode === "create"
             ? "A new 12-word seed has been generated. Write it down — anyone with the seed can spend your TXC."
-            : "Restore from a 12/24-word BIP39 seed phrase, or import a single WIF private key."}
+            : mode === "import"
+              ? "Restore from a 12/24-word BIP39 seed phrase, or import a single WIF private key."
+              : "Restore from an encrypted backup file (.json) you previously exported. You'll need the passphrase used at backup time."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        <Tabs value={mode} onValueChange={(v) => switchMode(v as "create" | "import")}>
-          <TabsList className="grid w-full grid-cols-2">
+        <Tabs value={mode} onValueChange={(v) => switchMode(v as "create" | "import" | "restore")}>
+          <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="create">New seed</TabsTrigger>
             <TabsTrigger value="import">Import</TabsTrigger>
+            <TabsTrigger value="restore">Restore</TabsTrigger>
           </TabsList>
 
           <TabsContent value="create" className="space-y-4 pt-4">
@@ -638,23 +682,56 @@ function CreateOrImportScreen({
               />
             </div>
           </TabsContent>
+
+          <TabsContent value="restore" className="space-y-4 pt-4">
+            <div>
+              <Label htmlFor="backup-file">Encrypted backup file</Label>
+              <Input
+                id="backup-file"
+                type="file"
+                accept="application/json,.json,.txt"
+                onChange={(e) => onPickBackup(e.target.files?.[0] ?? null)}
+              />
+              {restoreFileName && (
+                <p className="mt-1 text-xs text-muted-foreground">Loaded: {restoreFileName}</p>
+              )}
+              <p className="mt-2 text-xs text-muted-foreground">
+                Select the <code>txc-wallet-backup-*.json</code> file you saved via Settings → Backup.
+                The file is encrypted; nothing leaves your browser.
+              </p>
+            </div>
+          </TabsContent>
         </Tabs>
 
-        <div className="grid grid-cols-2 gap-3 border-t border-border pt-4">
-          <div>
-            <Label htmlFor="p1">Passphrase (min 12 chars)</Label>
-            <Input id="p1" type="password" value={pass1} onChange={(e) => setPass1(e.target.value)} />
+        {mode === "restore" ? (
+          <div className="border-t border-border pt-4">
+            <Label htmlFor="p1">Backup passphrase</Label>
+            <Input
+              id="p1"
+              type="password"
+              value={pass1}
+              onChange={(e) => setPass1(e.target.value)}
+              placeholder="Passphrase used when this backup was created"
+            />
           </div>
-          <div>
-            <Label htmlFor="p2">Confirm passphrase</Label>
-            <Input id="p2" type="password" value={pass2} onChange={(e) => setPass2(e.target.value)} />
+        ) : (
+          <div className="grid grid-cols-2 gap-3 border-t border-border pt-4">
+            <div>
+              <Label htmlFor="p1">Passphrase (min 12 chars)</Label>
+              <Input id="p1" type="password" value={pass1} onChange={(e) => setPass1(e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="p2">Confirm passphrase</Label>
+              <Input id="p2" type="password" value={pass2} onChange={(e) => setPass2(e.target.value)} />
+            </div>
           </div>
-        </div>
+        )}
 
-        <Button className="w-full" onClick={save} disabled={busy}>
+        <Button className="w-full" onClick={save} disabled={busy || (mode === "restore" && !restoreBlob)}>
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          {mode === "create" ? "Create wallet" : "Import wallet"}
+          {mode === "create" ? "Create wallet" : mode === "import" ? "Import wallet" : "Restore wallet"}
         </Button>
+
       </CardContent>
     </Card>
   );
