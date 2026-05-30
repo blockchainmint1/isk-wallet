@@ -1051,22 +1051,6 @@ function WalletScreen({
           )
         </h2>
         <div className="flex items-center gap-1">
-          {hasMnemonic && (
-            <>
-              <Button size="sm" variant="ghost" title="Derive next Legacy (T…) address" onClick={() => { setAddType("legacy"); setAddOpen(true); setImportOpen(false); }}>
-                <Plus className="h-3.5 w-3.5" />L
-              </Button>
-              <Button size="sm" variant="ghost" title="Derive next SegWit (txc1q…) address" onClick={() => { setAddType("segwit"); setAddOpen(true); setImportOpen(false); }}>
-                <Plus className="h-3.5 w-3.5" />SW
-              </Button>
-            </>
-          )}
-          <Button size="sm" variant="ghost" title="Import another seed or WIF" onClick={() => { setImportOpen((o) => !o); setAddOpen(false); }}>
-            <KeyRound className="h-4 w-4" />
-          </Button>
-          <Button size="sm" variant="ghost" title="Address book" onClick={() => setContactsOpen(true)}>
-            <BookUser className="h-4 w-4" />
-          </Button>
           <Button size="sm" variant="ghost" title="Restore & sweep old wallet backup" onClick={() => setSweepOpen(true)}>
             <Download className="h-4 w-4" />
           </Button>
