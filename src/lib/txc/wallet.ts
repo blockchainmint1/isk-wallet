@@ -126,16 +126,32 @@ function mnemonicToSeed(mnemonic: string, passphrase = "") {
   return pbkdf2(sha512, password, salt, { c: 2048, dkLen: 64 });
 }
 
-function p2pkhAddress(
+function addressFor(
   bitcoin: typeof import("bitcoinjs-lib"),
   pubkey: Uint8Array,
+  type: AddressType,
 ): string {
-  const { address } = bitcoin.payments.p2pkh({
-    pubkey,
-    network: TXC_NETWORK,
-  });
+  const payment =
+    type === "segwit"
+      ? bitcoin.payments.p2wpkh({ pubkey, network: TXC_NETWORK })
+      : bitcoin.payments.p2pkh({ pubkey, network: TXC_NETWORK });
+  const { address } = payment;
   if (!address) throw new Error("Failed to derive address");
   return address;
+}
+
+/** Output script (scriptPubKey) for an account's address type. Used for witnessUtxo. */
+function scriptFor(
+  bitcoin: typeof import("bitcoinjs-lib"),
+  pubkey: Uint8Array,
+  type: AddressType,
+): Uint8Array {
+  const payment =
+    type === "segwit"
+      ? bitcoin.payments.p2wpkh({ pubkey, network: TXC_NETWORK })
+      : bitcoin.payments.p2pkh({ pubkey, network: TXC_NETWORK });
+  if (!payment.output) throw new Error("Failed to derive output script");
+  return payment.output;
 }
 
 function wifDecode(value: string): { version: number; privateKey: Uint8Array; compressed: boolean } {
