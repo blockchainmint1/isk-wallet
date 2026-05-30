@@ -173,31 +173,36 @@ function wifDecode(value: string): { version: number; privateKey: Uint8Array; co
 export async function deriveAccount(
   mnemonic: string,
   index: number,
+  type: AddressType = "legacy",
   label?: string,
 ): Promise<AccountKey> {
   const { bitcoin, BIP32 } = await getLibs();
   const seed = mnemonicToSeed(mnemonic);
   const root = BIP32.fromSeed(seed, TXC_NETWORK);
-  const child = root.derivePath(`${TXC_DERIVATION_BASE}/${index}`);
+  const base = type === "segwit" ? TXC_BIP84_BASE : TXC_DERIVATION_BASE;
+  const child = root.derivePath(`${base}/${index}`);
   if (!child.privateKey) throw new Error("No private key derived");
   const pubkey = child.publicKey;
-  const address = p2pkhAddress(bitcoin, pubkey);
+  const address = addressFor(bitcoin, pubkey, type);
+  const tag = type === "segwit" ? "SegWit" : "Legacy";
   return {
     index,
-    label: label ?? `Account ${index + 1}`,
+    label: label ?? `${tag} ${index + 1}`,
     address,
+    type,
+    publicKey: pubkey,
     getSigner: async () => ({
       publicKey: pubkey,
       privateKey: child.privateKey!,
       sign: (hash) => child.sign(hash),
     }),
-
   };
 }
 
 export async function importWif(
   wif: string,
   label?: string,
+  type: AddressType = "legacy",
 ): Promise<AccountKey> {
   const { bitcoin, ecc } = await getLibs();
   const decoded = wifDecode(wif.trim());
@@ -205,17 +210,18 @@ export async function importWif(
   if (!ecc.isPrivate(decoded.privateKey)) throw new Error("Private key not in range [1, n)");
   const pubkey = ecc.pointFromScalar(decoded.privateKey, decoded.compressed);
   if (!pubkey) throw new Error("Failed to derive public key");
-  const address = p2pkhAddress(bitcoin, pubkey);
+  const address = addressFor(bitcoin, pubkey, type);
   return {
     index: -1,
     label: label ?? `Imported ${address.slice(0, 6)}…`,
     address,
+    type,
+    publicKey: pubkey,
     getSigner: async () => ({
       publicKey: pubkey,
       privateKey: decoded.privateKey,
       sign: (hash) => ecc.sign(hash, decoded.privateKey),
     }),
-
   };
 }
 
