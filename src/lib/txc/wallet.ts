@@ -405,6 +405,8 @@ export async function buildAndSignWithOutputs(args: {
   psbt.finalizeAllInputs();
   const tx = psbt.extractTransaction();
   return { hex: tx.toHex(), feeSats: fee };
+}
+
 
 /**
  * Sweep ALL UTXOs from many accounts (mixed types OK) into a single destination.
