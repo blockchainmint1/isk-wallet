@@ -756,6 +756,7 @@ function WalletScreen({
   onChangePassphrase,
   onDownloadBackup,
   onRevealWif,
+  onRenameAccount,
 }: {
   session: WalletSession;
   onAddDerived: (passphrase: string, type: AddressType) => Promise<void>;
@@ -767,7 +768,6 @@ function WalletScreen({
   onRenameAccount: (address: string, newLabel: string) => void;
 }) {
   const { accounts, hasMnemonic } = session;
-  const { onRenameAccount } = props;
   const [activeIdx, setActiveIdx] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
   const [addType, setAddType] = useState<AddressType>("legacy");
