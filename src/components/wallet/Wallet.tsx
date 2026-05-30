@@ -1139,15 +1139,8 @@ function WalletScreen({
           )}
           )
         </h2>
-        <div className="flex items-center gap-1">
-          <Button size="sm" variant="ghost" title="Restore & sweep old wallet backup" onClick={() => setSweepOpen(true)}>
-            <Download className="h-4 w-4" />
-          </Button>
-          <Button size="sm" variant="ghost" title="Backup, passphrase & keys" onClick={() => setSettingsOpen(true)}>
-            <Settings className="h-4 w-4" />
-          </Button>
-        </div>
       </div>
+
       {archivedCount > 0 && (
         <button
           type="button"
@@ -1217,7 +1210,8 @@ function WalletScreen({
   return (
     <>
       <NetworkStatsCard accountCount={accounts.length} importedCount={importedCount} />
-      <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="mb-6 flex items-stretch gap-2">
+        <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-4">
         <button
           type="button"
           onClick={() => { setAddType("legacy"); setAddOpen(true); setImportOpen(false); }}
@@ -1250,7 +1244,17 @@ function WalletScreen({
         >
           <BookUser className="h-3.5 w-3.5" /> Address Book
         </button>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button size="sm" variant="ghost" title="Restore & sweep old wallet backup" onClick={() => setSweepOpen(true)}>
+            <Download className="h-4 w-4" />
+          </Button>
+          <Button size="sm" variant="ghost" title="Backup, passphrase & keys" onClick={() => setSettingsOpen(true)}>
+            <Settings className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
+
       <div className="grid gap-6 md:grid-cols-[260px_1fr]">
       {/* Mobile: collapsible account switcher */}
       <div className="md:hidden">
