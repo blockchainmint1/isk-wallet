@@ -15,7 +15,10 @@ export const TXC_NETWORK = {
 } as const;
 
 export const TXC_COIN_TYPE = 696969;
+// BIP44 — legacy P2PKH addresses (T…)
 export const TXC_DERIVATION_BASE = `m/44'/${TXC_COIN_TYPE}'/0'/0`;
+// BIP84 — native SegWit P2WPKH addresses (txc1q…)
+export const TXC_BIP84_BASE = `m/84'/${TXC_COIN_TYPE}'/0'/0`;
 export const TXC_DECIMALS = 8;
 export const TXC_DUST_SATS = 10_000;
 export const TXC_DEFAULT_FEE_RATE = 5; // sat/vB, padded above the 1 sat/vB the explorer suggests

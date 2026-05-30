@@ -35,6 +35,7 @@ import {
   signMessage,
   verifyMessage,
   type AccountKey,
+  type AddressType,
 } from "@/lib/txc/wallet";
 import { esplora, addressBalanceSats, partitionMatureUtxos, type AddressInfo, type Tx, type Utxo } from "@/lib/txc/esplora";
 import { satsToTxc, txcToSats, formatTxc } from "@/lib/txc/units";
@@ -63,18 +64,25 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
   const list: AccountKey[] = [];
   if (vault.mnemonic) {
     for (let i = 0; i < Math.max(1, vault.derivedCount); i++) {
-      list.push(await deriveAccount(vault.mnemonic, i));
+      list.push(await deriveAccount(vault.mnemonic, i, "legacy"));
+    }
+    for (let i = 0; i < (vault.segwitDerivedCount ?? 0); i++) {
+      list.push(await deriveAccount(vault.mnemonic, i, "segwit"));
     }
   }
   for (const s of vault.extraSeeds ?? []) {
     for (let i = 0; i < Math.max(1, s.derivedCount); i++) {
-      const acct = await deriveAccount(s.mnemonic, i);
+      const acct = await deriveAccount(s.mnemonic, i, "legacy");
       list.push({ ...acct, label: s.label ? `${s.label} #${i + 1}` : acct.label });
+    }
+    for (let i = 0; i < (s.segwitDerivedCount ?? 0); i++) {
+      const acct = await deriveAccount(s.mnemonic, i, "segwit");
+      list.push({ ...acct, label: s.label ? `${s.label} sw#${i + 1}` : acct.label });
     }
   }
   for (const imp of vault.imported ?? []) {
     try {
-      list.push(await importWif(imp.wif, imp.label));
+      list.push(await importWif(imp.wif, imp.label, imp.type ?? "legacy"));
     } catch (e) {
       devError(`Failed to import ${imp.label}:`, e);
     }
@@ -126,20 +134,26 @@ export function Wallet() {
   };
 
   // Re-prompt for passphrase, derive next account, persist, return updated session.
-  const addDerivedAccount = async (passphrase: string): Promise<void> => {
+  const addDerivedAccount = async (passphrase: string, type: AddressType = "legacy"): Promise<void> => {
     const blob = loadVault();
     if (!blob) throw new Error("Vault missing");
     const v = await decryptJson<VaultPayload>(blob, passphrase);
     if (!v.mnemonic) throw new Error("No seed in this wallet");
-    const nextIdx = (v.derivedCount ?? 1);
-    const newAcct = await deriveAccount(v.mnemonic, nextIdx);
-    const updated: VaultPayload = { ...v, derivedCount: nextIdx + 1 };
+    const nextIdx = type === "segwit"
+      ? (v.segwitDerivedCount ?? 0)
+      : (v.derivedCount ?? 1);
+    const newAcct = await deriveAccount(v.mnemonic, nextIdx, type);
+    const updated: VaultPayload = {
+      ...v,
+      derivedCount: type === "legacy" ? nextIdx + 1 : (v.derivedCount ?? 1),
+      segwitDerivedCount: type === "segwit" ? nextIdx + 1 : (v.segwitDerivedCount ?? 0),
+    };
     const newBlob = await encryptJson(updated, passphrase);
     saveVault(newBlob);
     (updated as { mnemonic?: string }).mnemonic = undefined;
     (v as { mnemonic?: string }).mnemonic = undefined;
     setSession((s) =>
-      s ? { ...s, accounts: [...s.accounts, newAcct], derivedCount: nextIdx + 1 } : s,
+      s ? { ...s, accounts: [...s.accounts, newAcct], derivedCount: updated.derivedCount } : s,
     );
   };
 
@@ -668,13 +682,14 @@ function WalletScreen({
   onImportWifBulk,
 }: {
   session: WalletSession;
-  onAddDerived: (passphrase: string) => Promise<void>;
+  onAddDerived: (passphrase: string, type: AddressType) => Promise<void>;
   onImportMore: (passphrase: string, value: string, label?: string) => Promise<void>;
   onImportWifBulk: (passphrase: string, items: { wif: string; label?: string }[]) => Promise<number>;
 }) {
   const { accounts, hasMnemonic } = session;
   const [activeIdx, setActiveIdx] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
+  const [addType, setAddType] = useState<AddressType>("legacy");
   const [addPass, setAddPass] = useState("");
   const [addBusy, setAddBusy] = useState(false);
 
@@ -694,8 +709,8 @@ function WalletScreen({
   const handleAdd = async () => {
     setAddBusy(true);
     try {
-      await onAddDerived(addPass);
-      toast.success("Account added");
+      await onAddDerived(addPass, addType);
+      toast.success(`${addType === "segwit" ? "SegWit" : "Legacy"} account added`);
       setAddOpen(false);
       setAddPass("");
     } catch (e) {
@@ -704,6 +719,7 @@ function WalletScreen({
       setAddBusy(false);
     }
   };
+
 
   const handleImport = async () => {
     setImpBusy(true);
@@ -741,9 +757,19 @@ function WalletScreen({
               : "border-border hover:border-foreground/30"
           }`}
         >
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between text-xs gap-2">
             <span className="font-medium truncate">{a.label}</span>
-            {a.index === -1 && <Badge variant="secondary" className="ml-2 shrink-0">WIF</Badge>}
+            <div className="flex items-center gap-1 shrink-0">
+              <Badge
+                variant="outline"
+                className={a.type === "segwit"
+                  ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                  : "border-amber-500/40 text-amber-700 dark:text-amber-400"}
+              >
+                {a.type === "segwit" ? "SegWit" : "Legacy"}
+              </Badge>
+              {a.index === -1 && <Badge variant="secondary">WIF</Badge>}
+            </div>
           </div>
           <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
             {a.address}
@@ -759,9 +785,14 @@ function WalletScreen({
         <h2 className="text-sm font-semibold">Accounts ({accounts.length})</h2>
         <div className="flex items-center gap-1">
           {hasMnemonic && (
-            <Button size="sm" variant="ghost" title="Derive next account from seed" onClick={() => { setAddOpen((o) => !o); setImportOpen(false); }}>
-              <Plus className="h-4 w-4" />
-            </Button>
+            <>
+              <Button size="sm" variant="ghost" title="Derive next Legacy (T…) address" onClick={() => { setAddType("legacy"); setAddOpen(true); setImportOpen(false); }}>
+                <Plus className="h-3.5 w-3.5" />L
+              </Button>
+              <Button size="sm" variant="ghost" title="Derive next SegWit (txc1q…) address" onClick={() => { setAddType("segwit"); setAddOpen(true); setImportOpen(false); }}>
+                <Plus className="h-3.5 w-3.5" />SW
+              </Button>
+            </>
           )}
           <Button size="sm" variant="ghost" title="Import another seed or WIF" onClick={() => { setImportOpen((o) => !o); setAddOpen(false); }}>
             <KeyRound className="h-4 w-4" />
@@ -773,7 +804,9 @@ function WalletScreen({
       </div>
       {addOpen && (
         <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
-          <Label htmlFor="addpass" className="text-xs">Re-enter passphrase to derive next account</Label>
+          <Label htmlFor="addpass" className="text-xs">
+            Re-enter passphrase to derive next {addType === "segwit" ? "SegWit (txc1q…)" : "Legacy (T…)"} address
+          </Label>
           <Input
             id="addpass"
             type="password"

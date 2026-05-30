@@ -6,7 +6,9 @@ import { pbkdf2 } from "@noble/hashes/pbkdf2";
 import bs58check from "bs58check";
 
 import { BIP39_ENGLISH_WORDLIST } from "./bip39-wordlist";
-import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
+import { TXC_BIP84_BASE, TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
+
+export type AddressType = "legacy" | "segwit";
 
 const BIP39_WORDS: readonly string[] = BIP39_ENGLISH_WORDLIST;
 
@@ -78,6 +80,9 @@ export interface AccountKey {
   index: number; // derivation index, or -1 for imported WIFs
   label: string;
   address: string;
+  type: AddressType;
+  /** Compressed secp256k1 public key — needed to build witnessUtxo scripts. */
+  publicKey: Uint8Array;
   // Returns a signer for PSBT signing. Returns the private key bytes + pub.
   getSigner: () => Promise<Signer>;
 }
@@ -121,16 +126,32 @@ function mnemonicToSeed(mnemonic: string, passphrase = "") {
   return pbkdf2(sha512, password, salt, { c: 2048, dkLen: 64 });
 }
 
-function p2pkhAddress(
+function addressFor(
   bitcoin: typeof import("bitcoinjs-lib"),
   pubkey: Uint8Array,
+  type: AddressType,
 ): string {
-  const { address } = bitcoin.payments.p2pkh({
-    pubkey,
-    network: TXC_NETWORK,
-  });
+  const payment =
+    type === "segwit"
+      ? bitcoin.payments.p2wpkh({ pubkey, network: TXC_NETWORK })
+      : bitcoin.payments.p2pkh({ pubkey, network: TXC_NETWORK });
+  const { address } = payment;
   if (!address) throw new Error("Failed to derive address");
   return address;
+}
+
+/** Output script (scriptPubKey) for an account's address type. Used for witnessUtxo. */
+function scriptFor(
+  bitcoin: typeof import("bitcoinjs-lib"),
+  pubkey: Uint8Array,
+  type: AddressType,
+): Uint8Array {
+  const payment =
+    type === "segwit"
+      ? bitcoin.payments.p2wpkh({ pubkey, network: TXC_NETWORK })
+      : bitcoin.payments.p2pkh({ pubkey, network: TXC_NETWORK });
+  if (!payment.output) throw new Error("Failed to derive output script");
+  return payment.output;
 }
 
 function wifDecode(value: string): { version: number; privateKey: Uint8Array; compressed: boolean } {
@@ -152,31 +173,36 @@ function wifDecode(value: string): { version: number; privateKey: Uint8Array; co
 export async function deriveAccount(
   mnemonic: string,
   index: number,
+  type: AddressType = "legacy",
   label?: string,
 ): Promise<AccountKey> {
   const { bitcoin, BIP32 } = await getLibs();
   const seed = mnemonicToSeed(mnemonic);
   const root = BIP32.fromSeed(seed, TXC_NETWORK);
-  const child = root.derivePath(`${TXC_DERIVATION_BASE}/${index}`);
+  const base = type === "segwit" ? TXC_BIP84_BASE : TXC_DERIVATION_BASE;
+  const child = root.derivePath(`${base}/${index}`);
   if (!child.privateKey) throw new Error("No private key derived");
   const pubkey = child.publicKey;
-  const address = p2pkhAddress(bitcoin, pubkey);
+  const address = addressFor(bitcoin, pubkey, type);
+  const tag = type === "segwit" ? "SegWit" : "Legacy";
   return {
     index,
-    label: label ?? `Account ${index + 1}`,
+    label: label ?? `${tag} ${index + 1}`,
     address,
+    type,
+    publicKey: pubkey,
     getSigner: async () => ({
       publicKey: pubkey,
       privateKey: child.privateKey!,
       sign: (hash) => child.sign(hash),
     }),
-
   };
 }
 
 export async function importWif(
   wif: string,
   label?: string,
+  type: AddressType = "legacy",
 ): Promise<AccountKey> {
   const { bitcoin, ecc } = await getLibs();
   const decoded = wifDecode(wif.trim());
@@ -184,17 +210,18 @@ export async function importWif(
   if (!ecc.isPrivate(decoded.privateKey)) throw new Error("Private key not in range [1, n)");
   const pubkey = ecc.pointFromScalar(decoded.privateKey, decoded.compressed);
   if (!pubkey) throw new Error("Failed to derive public key");
-  const address = p2pkhAddress(bitcoin, pubkey);
+  const address = addressFor(bitcoin, pubkey, type);
   return {
     index: -1,
     label: label ?? `Imported ${address.slice(0, 6)}…`,
     address,
+    type,
+    publicKey: pubkey,
     getSigner: async () => ({
       publicKey: pubkey,
       privateKey: decoded.privateKey,
       sign: (hash) => ecc.sign(hash, decoded.privateKey),
     }),
-
   };
 }
 
@@ -208,7 +235,13 @@ export async function validateTxcAddress(addr: string): Promise<boolean> {
   }
 }
 
-// Build, sign, and broadcast a P2PKH spend (1+ recipients).
+/** Conservative vbyte cost for one input of the given type. */
+function inputVBytes(type: AddressType): number {
+  return type === "segwit" ? 68 : 148;
+}
+
+// Build, sign, and broadcast a spend from a single account (1+ recipients).
+// Handles both legacy P2PKH and native SegWit P2WPKH inputs.
 export async function buildAndSign(args: {
   account: AccountKey;
   utxos: { txid: string; vout: number; value: number }[];
@@ -220,24 +253,33 @@ export async function buildAndSign(args: {
   if (outputs.length === 0) throw new Error("No outputs");
   const signer = await account.getSigner();
 
-  // Fetch prev tx hex for each input (legacy P2PKH needs nonWitnessUtxo).
   const { esplora } = await import("./esplora");
-  const prevHexes = await Promise.all(
-    utxos.map((u) => esplora.txHex(u.txid)),
-  );
+  // Only legacy inputs need the full prev tx hex (nonWitnessUtxo).
+  const isSegwit = account.type === "segwit";
+  const prevHexes = isSegwit
+    ? []
+    : await Promise.all(utxos.map((u) => esplora.txHex(u.txid)));
+  const witnessScript = isSegwit ? scriptFor(bitcoin, account.publicKey, "segwit") : null;
 
   const psbt = new bitcoin.Psbt({ network: TXC_NETWORK });
   utxos.forEach((u, i) => {
-    psbt.addInput({
-      hash: u.txid,
-      index: u.vout,
-      nonWitnessUtxo: hexToBytes(prevHexes[i]),
-    });
+    if (isSegwit) {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        witnessUtxo: { script: witnessScript!, value: BigInt(u.value) },
+      });
+    } else {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        nonWitnessUtxo: hexToBytes(prevHexes[i]),
+      });
+    }
   });
 
-  // Rough size estimate: 10 + 148*in + 34*(outs + 1 change)
   const numOutputs = outputs.length + 1; // assume change
-  const estVBytes = 10 + 148 * utxos.length + 34 * numOutputs;
+  const estVBytes = 11 + inputVBytes(account.type) * utxos.length + 34 * numOutputs;
   const fee = Math.max(estVBytes * feeRate, 250);
 
   const sendTotal = outputs.reduce((s, o) => s + o.amountSats, 0);
@@ -267,8 +309,7 @@ export async function buildAndSign(args: {
 }
 
 /**
- * Sweep ALL UTXOs from many accounts into a single destination address.
- * One transaction, one output (total - fee), inputs signed per-key.
+ * Sweep ALL UTXOs from many accounts (mixed types OK) into a single destination.
  */
 export async function buildAndSignSweep(args: {
   inputs: { account: AccountKey; utxos: { txid: string; vout: number; value: number }[] }[];
@@ -281,20 +322,39 @@ export async function buildAndSignSweep(args: {
   if (flat.length === 0) throw new Error("No UTXOs to sweep");
 
   const { esplora } = await import("./esplora");
-  const prevHexes = await Promise.all(flat.map((u) => esplora.txHex(u.txid)));
+  // Only need prev hex for legacy inputs.
+  const legacyIdx = flat
+    .map((f, i) => (f.account.type === "legacy" ? i : -1))
+    .filter((i) => i >= 0);
+  const legacyHexes = await Promise.all(
+    legacyIdx.map((i) => esplora.txHex(flat[i].txid)),
+  );
+  const hexByIdx = new Map<number, string>();
+  legacyIdx.forEach((i, k) => hexByIdx.set(i, legacyHexes[k]));
 
   const psbt = new bitcoin.Psbt({ network: TXC_NETWORK });
   flat.forEach((u, i) => {
-    psbt.addInput({
-      hash: u.txid,
-      index: u.vout,
-      nonWitnessUtxo: hexToBytes(prevHexes[i]),
-    });
+    if (u.account.type === "segwit") {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        witnessUtxo: {
+          script: scriptFor(bitcoin, u.account.publicKey, "segwit"),
+          value: BigInt(u.value),
+        },
+      });
+    } else {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        nonWitnessUtxo: hexToBytes(hexByIdx.get(i)!),
+      });
+    }
   });
 
   const totalIn = flat.reduce((s, u) => s + u.value, 0);
-  // single output sweep: 10 + 148*in + 34*1
-  const estVBytes = 10 + 148 * flat.length + 34;
+  const inputCost = flat.reduce((s, u) => s + inputVBytes(u.account.type), 0);
+  const estVBytes = 11 + inputCost + 34;
   const fee = Math.max(estVBytes * feeRate, 250);
   const sendAmount = totalIn - fee;
   if (sendAmount < 546) throw new Error("Total balance too small to cover fee");
@@ -315,6 +375,7 @@ export async function buildAndSignSweep(args: {
   const tx = psbt.extractTransaction();
   return { hex: tx.toHex(), feeSats: fee, totalIn, sendAmount };
 }
+
 
 /* ───── BIP137-style sign/verify message (Bitcoin/Litecoin compatible) ───── */
 
@@ -406,7 +467,8 @@ export async function verifyMessage(
   }
   if (!pubkey) return false;
   try {
-    const derived = p2pkhAddress(bitcoin, pubkey);
+    // BIP137 message signing is defined against P2PKH addresses; verify against legacy.
+    const derived = addressFor(bitcoin, pubkey, "legacy");
     return derived === address.trim();
   } catch {
     return false;
