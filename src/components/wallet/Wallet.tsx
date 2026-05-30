@@ -766,6 +766,8 @@ function WalletScreen({
   const [sweepOpen, setSweepOpen] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [renamingAddress, setRenamingAddress] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
 
   const ownLabelByAddress = useMemo(() => {
     const m = new Map<string, string>();
