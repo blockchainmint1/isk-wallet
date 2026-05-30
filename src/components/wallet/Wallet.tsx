@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { Scanner } from "@yudiel/react-qr-scanner";
 import { Button } from "@/components/ui/button";
@@ -611,7 +611,7 @@ function useNetworkStats(): { tip: number | null; feeRate: number | null } {
 
 function StatTile({
   icon, label, value, sub,
-}: { icon: React.ReactNode; label: string; value: React.ReactNode; sub?: React.ReactNode }) {
+}: { icon: ReactNode; label: string; value: ReactNode; sub?: ReactNode }) {
   return (
     <div className="rounded-md border border-border bg-card/50 p-3">
       <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
