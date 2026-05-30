@@ -134,7 +134,13 @@ export function Wallet() {
 
   useEffect(() => {
     try {
-      setStage(hasVault() ? "unlock" : "create");
+      const vaultThere = hasVault();
+      // Forced migration only when there's NO vault yet but legacy data exists.
+      if (!vaultThere && hasLegacyWalletData() && !isMigrationDone()) {
+        setStage("migrate");
+      } else {
+        setStage(vaultThere ? "unlock" : "create");
+      }
     } catch (e) {
       devError("Boot failed:", e);
       setStorageError(
