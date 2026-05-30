@@ -784,8 +784,21 @@ function WalletScreen({
   const [sweepOpen, setSweepOpen] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"backup" | "passphrase" | "reveal">("backup");
+  const [settingsAddress, setSettingsAddress] = useState<string | undefined>(undefined);
   const [renamingAddress, setRenamingAddress] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+
+  const openReveal = useCallback((address: string) => {
+    setSettingsAddress(address);
+    setSettingsTab("reveal");
+    setSettingsOpen(true);
+  }, []);
+
+  const selectAccountByAddress = useCallback((address: string) => {
+    const idx = visibleAccounts.findIndex((a) => a.address === address);
+    if (idx >= 0) setActiveIdx(idx);
+  }, []);
 
   const ownLabelByAddress = useMemo(() => {
     const m = new Map<string, string>();
