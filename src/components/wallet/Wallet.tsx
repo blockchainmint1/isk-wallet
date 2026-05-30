@@ -346,8 +346,10 @@ export function Wallet() {
             onAddDerived={addDerivedAccount}
             onImportMore={importMore}
             onImportWifBulk={importWifBulk}
+            onChangePassphrase={changePassphrase}
+            onDownloadBackup={downloadBackup}
+            onRevealWif={revealWif}
           />
-
         )}
       </main>
 
