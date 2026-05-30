@@ -1106,13 +1106,14 @@ function AccountPanel({ account, ownLabelByAddress }: { account: AccountKey; own
             account={account}
             balance={balance?.confirmed ?? 0}
             onSent={refresh}
+            ownLabelByAddress={ownLabelByAddress}
           />
         </TabsContent>
         <TabsContent value="sign" className="pt-4">
           <SignPanel account={account} />
         </TabsContent>
         <TabsContent value="history" className="pt-4">
-          <HistoryList address={account.address} txs={txs} />
+          <HistoryList address={account.address} txs={txs} ownLabelByAddress={ownLabelByAddress} />
         </TabsContent>
       </Tabs>
     </div>
