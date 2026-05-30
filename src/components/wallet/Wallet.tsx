@@ -795,11 +795,6 @@ function WalletScreen({
     setSettingsOpen(true);
   }, []);
 
-  const selectAccountByAddress = useCallback((address: string) => {
-    const idx = visibleAccounts.findIndex((a) => a.address === address);
-    if (idx >= 0) setActiveIdx(idx);
-  }, []);
-
   const ownLabelByAddress = useMemo(() => {
     const m = new Map<string, string>();
     for (const a of accounts) m.set(a.address, a.label);
