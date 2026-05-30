@@ -80,6 +80,9 @@ export interface AccountKey {
   index: number; // derivation index, or -1 for imported WIFs
   label: string;
   address: string;
+  type: AddressType;
+  /** Compressed secp256k1 public key — needed to build witnessUtxo scripts. */
+  publicKey: Uint8Array;
   // Returns a signer for PSBT signing. Returns the private key bytes + pub.
   getSigner: () => Promise<Signer>;
 }
