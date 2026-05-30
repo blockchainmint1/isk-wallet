@@ -879,17 +879,7 @@ function WalletScreen({
                     onChange={(e) => setRenameValue(e.target.value)}
                     onBlur={() => {
                       if (renameValue.trim() && renameValue.trim() !== a.label) {
-                        saveLabel(a.address, renameValue.trim());
-                        setSession((s) =>
-                          s
-                            ? {
-                                ...s,
-                                accounts: s.accounts.map((ac) =>
-                                  ac.address === a.address ? { ...ac, label: renameValue.trim() } : ac
-                                ),
-                              }
-                            : s
-                        );
+                        onRenameAccount(a.address, renameValue.trim());
                       }
                       setRenamingAddress(null);
                     }}
