@@ -481,8 +481,8 @@ function CreateOrImportScreen({
   switchMode,
   onCreated,
 }: {
-  mode: "create" | "import";
-  switchMode: (m: "create" | "import") => void;
+  mode: "create" | "import" | "restore";
+  switchMode: (m: "create" | "import" | "restore") => void;
   onCreated: (v: VaultPayload) => void;
 }) {
   const [mnemonic, setMnemonic] = useState("");
@@ -492,6 +492,8 @@ function CreateOrImportScreen({
   const [showSeed, setShowSeed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [restoreBlob, setRestoreBlob] = useState<EncryptedBlob | null>(null);
+  const [restoreFileName, setRestoreFileName] = useState<string>("");
 
   useEffect(() => {
     if (mode === "create" && !mnemonic) {
