@@ -1077,7 +1077,17 @@ function WalletScreen({
 
       <section className="min-w-0">
         {active ? (
-          <AccountPanel key={active.address} account={active} ownLabelByAddress={ownLabelByAddress} />
+          <AccountPanel
+            key={active.address}
+            account={active}
+            ownLabelByAddress={ownLabelByAddress}
+            allAccounts={accounts}
+            onReveal={openReveal}
+            onSelectAccount={(address) => {
+              const idx = visibleAccounts.findIndex((a) => a.address === address);
+              if (idx >= 0) setActiveIdx(idx);
+            }}
+          />
         ) : (
           <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
             All accounts are archived. Click <span className="font-medium">Show archived</span> in the sidebar to bring them back.
