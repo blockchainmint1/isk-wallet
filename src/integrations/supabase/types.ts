@@ -14,7 +14,87 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      omni_sync_state: {
+        Row: {
+          highest_scanned: number | null
+          id: number
+          lowest_scanned: number | null
+          updated_at: string
+        }
+        Insert: {
+          highest_scanned?: number | null
+          id: number
+          lowest_scanned?: number | null
+          updated_at?: string
+        }
+        Update: {
+          highest_scanned?: number | null
+          id?: number
+          lowest_scanned?: number | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      omni_txs: {
+        Row: {
+          amount: string | null
+          block: number | null
+          blocktime: number | null
+          confirmations: number | null
+          created_at: string
+          divisible: boolean | null
+          ispending: boolean
+          propertyid: number | null
+          propertyname: string | null
+          raw: Json
+          reference_address: string | null
+          sending_address: string
+          txid: string
+          type: string | null
+          type_int: number | null
+          updated_at: string
+          valid: boolean | null
+        }
+        Insert: {
+          amount?: string | null
+          block?: number | null
+          blocktime?: number | null
+          confirmations?: number | null
+          created_at?: string
+          divisible?: boolean | null
+          ispending?: boolean
+          propertyid?: number | null
+          propertyname?: string | null
+          raw: Json
+          reference_address?: string | null
+          sending_address: string
+          txid: string
+          type?: string | null
+          type_int?: number | null
+          updated_at?: string
+          valid?: boolean | null
+        }
+        Update: {
+          amount?: string | null
+          block?: number | null
+          blocktime?: number | null
+          confirmations?: number | null
+          created_at?: string
+          divisible?: boolean | null
+          ispending?: boolean
+          propertyid?: number | null
+          propertyname?: string | null
+          raw?: Json
+          reference_address?: string | null
+          sending_address?: string
+          txid?: string
+          type?: string | null
+          type_int?: number | null
+          updated_at?: string
+          valid?: boolean | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
