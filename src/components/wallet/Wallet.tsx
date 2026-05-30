@@ -757,9 +757,19 @@ function WalletScreen({
               : "border-border hover:border-foreground/30"
           }`}
         >
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between text-xs gap-2">
             <span className="font-medium truncate">{a.label}</span>
-            {a.index === -1 && <Badge variant="secondary" className="ml-2 shrink-0">WIF</Badge>}
+            <div className="flex items-center gap-1 shrink-0">
+              <Badge
+                variant="outline"
+                className={a.type === "segwit"
+                  ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                  : "border-amber-500/40 text-amber-700 dark:text-amber-400"}
+              >
+                {a.type === "segwit" ? "SegWit" : "Legacy"}
+              </Badge>
+              {a.index === -1 && <Badge variant="secondary">WIF</Badge>}
+            </div>
           </div>
           <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
             {a.address}
@@ -775,9 +785,14 @@ function WalletScreen({
         <h2 className="text-sm font-semibold">Accounts ({accounts.length})</h2>
         <div className="flex items-center gap-1">
           {hasMnemonic && (
-            <Button size="sm" variant="ghost" title="Derive next account from seed" onClick={() => { setAddOpen((o) => !o); setImportOpen(false); }}>
-              <Plus className="h-4 w-4" />
-            </Button>
+            <>
+              <Button size="sm" variant="ghost" title="Derive next Legacy (T…) address" onClick={() => { setAddType("legacy"); setAddOpen(true); setImportOpen(false); }}>
+                <Plus className="h-3.5 w-3.5" />L
+              </Button>
+              <Button size="sm" variant="ghost" title="Derive next SegWit (txc1q…) address" onClick={() => { setAddType("segwit"); setAddOpen(true); setImportOpen(false); }}>
+                <Plus className="h-3.5 w-3.5" />SW
+              </Button>
+            </>
           )}
           <Button size="sm" variant="ghost" title="Import another seed or WIF" onClick={() => { setImportOpen((o) => !o); setAddOpen(false); }}>
             <KeyRound className="h-4 w-4" />
@@ -789,7 +804,9 @@ function WalletScreen({
       </div>
       {addOpen && (
         <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
-          <Label htmlFor="addpass" className="text-xs">Re-enter passphrase to derive next account</Label>
+          <Label htmlFor="addpass" className="text-xs">
+            Re-enter passphrase to derive next {addType === "segwit" ? "SegWit (txc1q…)" : "Legacy (T…)"} address
+          </Label>
           <Input
             id="addpass"
             type="password"
