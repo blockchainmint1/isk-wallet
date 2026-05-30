@@ -433,7 +433,8 @@ export async function verifyMessage(
   }
   if (!pubkey) return false;
   try {
-    const derived = p2pkhAddress(bitcoin, pubkey);
+    // BIP137 message signing is defined against P2PKH addresses; verify against legacy.
+    const derived = addressFor(bitcoin, pubkey, "legacy");
     return derived === address.trim();
   } catch {
     return false;
