@@ -925,8 +925,8 @@ function WalletScreen({
         >
           <div className="min-w-0 text-left">
             <div className="text-xs text-muted-foreground">Active account</div>
-            <div className="truncate text-sm font-medium">{active.label}</div>
-            <div className="truncate font-mono text-[11px] text-muted-foreground">{active.address}</div>
+            <div className="truncate text-sm font-medium">{active?.label ?? "—"}</div>
+            <div className="truncate font-mono text-[11px] text-muted-foreground">{active?.address ?? "No visible accounts"}</div>
           </div>
           <ChevronDown className={`h-4 w-4 shrink-0 transition ${mobileListOpen ? "rotate-180" : ""}`} />
         </button>
@@ -940,7 +940,13 @@ function WalletScreen({
       <aside className="hidden md:block">{sidebarControls}</aside>
 
       <section className="min-w-0">
-        <AccountPanel key={active.address} account={active} />
+        {active ? (
+          <AccountPanel key={active.address} account={active} />
+        ) : (
+          <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+            All accounts are archived. Click <span className="font-medium">Show archived</span> in the sidebar to bring them back.
+          </div>
+        )}
       </section>
 
       <SweepDialog
