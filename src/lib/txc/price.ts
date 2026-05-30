@@ -40,3 +40,9 @@ export function formatUsd(usd: number | null | undefined): string {
     maximumFractionDigits: digits,
   })}`;
 }
+
+export function satsToUsd(sats: number, usdPerTxc: number | null | undefined): number | null {
+  if (usdPerTxc == null || !isFinite(usdPerTxc)) return null;
+  return (sats / 1e8) * usdPerTxc;
+}
+
