@@ -51,7 +51,27 @@ interface OmniPropertyLite {
   creationtxid?: string;
 }
 
-function toRow(tx: OmniRpcTx) {
+type OmniTxRow = {
+  txid: string;
+  sending_address: string;
+  reference_address: string | null;
+  block: number | null;
+  blocktime: number | null;
+  type_int: number;
+  type: string;
+  propertyid: number | null;
+  propertyname: string | null;
+  divisible: boolean | null;
+  amount: string | null;
+  valid: boolean | null;
+  ispending: boolean;
+  confirmations: number;
+  // typed as `unknown` so the generated Supabase Json type accepts it.
+  raw: unknown;
+  updated_at: string;
+};
+
+function toRow(tx: OmniRpcTx): OmniTxRow {
   return {
     txid: tx.txid,
     sending_address: tx.sendingaddress,
@@ -67,7 +87,7 @@ function toRow(tx: OmniRpcTx) {
     valid: tx.valid ?? null,
     ispending: !!tx.ispending,
     confirmations: tx.confirmations ?? 0,
-    raw: tx as unknown as Record<string, unknown>,
+    raw: tx as unknown,
     updated_at: new Date().toISOString(),
   };
 }
