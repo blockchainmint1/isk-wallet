@@ -1667,7 +1667,22 @@ function SignPanel({ account }: { account: AccountKey }) {
 }
 
 
-function HistoryList({ address, txs }: { address: string; txs: Tx[] | null }) {
+function HistoryList({
+  address,
+  txs,
+  ownLabelByAddress,
+}: {
+  address: string;
+  txs: Tx[] | null;
+  ownLabelByAddress: Map<string, string>;
+}) {
+  const contacts = useContacts();
+  const contactByAddress = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of contacts) m.set(c.address, c.label);
+    return m;
+  }, [contacts]);
+
   if (!txs) {
     return (
       <div className="flex items-center justify-center py-10 text-muted-foreground">
@@ -1695,6 +1710,16 @@ function HistoryList({ address, txs }: { address: string; txs: Tx[] | null }) {
         );
         const delta = outToMe - inFromMe;
         const incoming = delta >= 0;
+
+        // Counterparty = first input from someone else (incoming) or first output to someone else (outgoing).
+        const counterparty = incoming
+          ? tx.vin.map((v) => v.prevout?.scriptpubkey_address).find((a) => a && a !== address)
+          : tx.vout.map((v) => v.scriptpubkey_address).find((a) => a && a !== address);
+        const cpLabel = counterparty
+          ? contactByAddress.get(counterparty) ?? ownLabelByAddress.get(counterparty)
+          : undefined;
+        const cpIsOwn = counterparty ? ownLabelByAddress.has(counterparty) : false;
+
         return (
           <a
             key={tx.txid}
@@ -1709,6 +1734,13 @@ function HistoryList({ address, txs }: { address: string; txs: Tx[] | null }) {
                   {incoming ? "Received" : "Sent"}
                 </Badge>
                 {!tx.status.confirmed && <Badge variant="outline">Pending</Badge>}
+                {cpLabel && (
+                  <span className="truncate text-xs text-muted-foreground">
+                    {incoming ? "from" : "to"}{" "}
+                    <span className="font-medium text-foreground">{cpLabel}</span>
+                    {cpIsOwn && <span className="ml-1 text-[10px] uppercase tracking-wide">own</span>}
+                  </span>
+                )}
               </div>
               <div className="mt-1 truncate font-mono text-xs text-muted-foreground">
                 {tx.txid}
@@ -1724,6 +1756,75 @@ function HistoryList({ address, txs }: { address: string; txs: Tx[] | null }) {
     </div>
   );
 }
+
+/* ───────────────────────── Contacts picker (Send) ───────────────────────── */
+
+function ContactsPicker({
+  contacts,
+  onPick,
+}: {
+  contacts: Contact[];
+  onPick: (address: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return contacts;
+    return contacts.filter(
+      (c) => c.label.toLowerCase().includes(q) || c.address.toLowerCase().includes(q),
+    );
+  }, [contacts, query]);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="icon" title="Pick from address book">
+          <BookUser className="h-4 w-4" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72 p-2" align="end">
+        {contacts.length === 0 ? (
+          <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+            No saved contacts yet. Add some from the sidebar.
+          </p>
+        ) : (
+          <>
+            <Input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search…"
+              className="mb-2 h-8"
+            />
+            <div className="max-h-56 space-y-0.5 overflow-y-auto">
+              {filtered.length === 0 ? (
+                <p className="px-2 py-3 text-center text-xs text-muted-foreground">No matches.</p>
+              ) : (
+                filtered.map((c) => (
+                  <button
+                    key={c.address}
+                    type="button"
+                    onClick={() => {
+                      onPick(c.address);
+                      setOpen(false);
+                      setQuery("");
+                    }}
+                    className="w-full rounded px-2 py-1.5 text-left transition hover:bg-muted"
+                  >
+                    <div className="truncate text-sm font-medium">{c.label}</div>
+                    <div className="truncate font-mono text-[10px] text-muted-foreground">{c.address}</div>
+                  </button>
+                ))
+              )}
+            </div>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 
 /* ───────────────────────── Sweep legacy backup ───────────────────────── */
 
