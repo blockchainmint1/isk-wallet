@@ -10,7 +10,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight, Archive, ArchiveRestore, BookUser, Settings, ShieldAlert, ArrowLeftRight, Key } from "lucide-react";
+import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight, Archive, ArchiveRestore, BookUser, Settings, ShieldAlert, ArrowLeftRight, Key, GripVertical } from "lucide-react";
+import { loadOrder, saveOrder, applyOrder } from "@/lib/txc/order";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { devError } from "@/lib/txc/log";
 import {
@@ -895,15 +896,41 @@ function WalletScreen({
 
   const [archived, setArchivedState] = useState<Set<string>>(() => loadArchived());
   const [showArchived, setShowArchived] = useState(false);
+  const [order, setOrder] = useState<string[]>(() => loadOrder());
+  const [dragAddr, setDragAddr] = useState<string | null>(null);
+  const [dragOverAddr, setDragOverAddr] = useState<string | null>(null);
+
+  const orderedAccounts = useMemo(() => applyOrder(accounts, order), [accounts, order]);
 
   const visibleAccounts = useMemo(
-    () => (showArchived ? accounts : accounts.filter((a) => !archived.has(a.address))),
-    [accounts, archived, showArchived],
+    () => (showArchived ? orderedAccounts : orderedAccounts.filter((a) => !archived.has(a.address))),
+    [orderedAccounts, archived, showArchived],
   );
   const archivedCount = useMemo(
     () => accounts.reduce((n, a) => n + (archived.has(a.address) ? 1 : 0), 0),
     [accounts, archived],
   );
+
+  const reorder = useCallback((fromAddr: string, toAddr: string) => {
+    if (fromAddr === toAddr) return;
+    // Build full ordering from current ordered accounts so unknowns get placed too.
+    const current = orderedAccounts.map((a) => a.address);
+    const from = current.indexOf(fromAddr);
+    const to = current.indexOf(toAddr);
+    if (from < 0 || to < 0) return;
+    const next = [...current];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    setOrder(next);
+    saveOrder(next);
+    // Keep the active account selected after reorder.
+    const activeAddr = visibleAccounts[activeIdx]?.address;
+    if (activeAddr) {
+      const nextVisible = (showArchived ? next : next.filter((a) => !archived.has(a)));
+      const newIdx = nextVisible.indexOf(activeAddr);
+      if (newIdx >= 0) setActiveIdx(newIdx);
+    }
+  }, [orderedAccounts, visibleAccounts, activeIdx, archived, showArchived]);
 
   const toggleArchive = (address: string) => {
     const next = persistArchived(address, !archived.has(address));
@@ -957,19 +984,52 @@ function WalletScreen({
     <div className="space-y-1">
       {visibleAccounts.map((a, i) => {
         const isArchived = archived.has(a.address);
+        const isDragOver = dragOverAddr === a.address && dragAddr && dragAddr !== a.address;
+        const isDragging = dragAddr === a.address;
         return (
           <div
             key={a.address + i}
+            draggable
+            onDragStart={(e) => {
+              setDragAddr(a.address);
+              e.dataTransfer.effectAllowed = "move";
+              try { e.dataTransfer.setData("text/plain", a.address); } catch { /* noop */ }
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              if (dragOverAddr !== a.address) setDragOverAddr(a.address);
+            }}
+            onDragLeave={() => {
+              if (dragOverAddr === a.address) setDragOverAddr(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const from = dragAddr ?? e.dataTransfer.getData("text/plain");
+              if (from) reorder(from, a.address);
+              setDragAddr(null);
+              setDragOverAddr(null);
+            }}
+            onDragEnd={() => { setDragAddr(null); setDragOverAddr(null); }}
             className={`group relative rounded-md border transition ${
               i === activeIdx
                 ? "border-primary bg-primary/5"
                 : "border-border hover:border-foreground/30"
-            } ${isArchived ? "opacity-60" : ""}`}
+            } ${isArchived ? "opacity-60" : ""} ${isDragging ? "opacity-40" : ""} ${
+              isDragOver ? "ring-2 ring-primary/60" : ""
+            }`}
           >
+            <span
+              className="absolute left-1 top-1/2 -translate-y-1/2 cursor-grab text-muted-foreground opacity-0 transition group-hover:opacity-100 active:cursor-grabbing"
+              title="Drag to reorder"
+              aria-hidden
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </span>
             <button
               type="button"
               onClick={() => { setActiveIdx(i); setMobileListOpen(false); }}
-              className="w-full px-3 py-2 pr-9 text-left"
+              className="w-full pl-5 pr-9 py-2 text-left"
             >
               <div className="flex items-center justify-between text-xs gap-2">
                 {renamingAddress === a.address ? (
