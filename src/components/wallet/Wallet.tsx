@@ -238,6 +238,50 @@ export function Wallet() {
 
 
 
+  // Re-encrypt the entire vault under a new passphrase.
+  const changePassphrase = async (current: string, next: string): Promise<void> => {
+    if (next.length < 12) throw new Error("New passphrase must be at least 12 characters");
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, current);
+    const newBlob = await encryptJson(v, next);
+    saveVault(newBlob);
+    (v as { mnemonic?: string }).mnemonic = undefined;
+  };
+
+  // Download the encrypted vault blob exactly as it sits in localStorage.
+  // No passphrase required to read it — it's already encrypted.
+  const downloadBackup = (): void => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const text = JSON.stringify(blob, null, 2);
+    const file = new Blob([text], { type: "application/json" });
+    const url = URL.createObjectURL(file);
+    const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `txc-wallet-backup-${ts}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  // Reveal the WIF private key for a single address. Always requires passphrase.
+  const revealWif = async (passphrase: string, address: string): Promise<string> => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, passphrase);
+    try {
+      const accs = await deriveAllAccounts(v);
+      const match = accs.find((a) => a.address === address);
+      if (!match) throw new Error("Address not found in this vault");
+      return await getAccountWif(match);
+    } finally {
+      (v as { mnemonic?: string }).mnemonic = undefined;
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Toaster richColors position="top-center" />
