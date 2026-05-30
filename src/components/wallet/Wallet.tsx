@@ -984,19 +984,52 @@ function WalletScreen({
     <div className="space-y-1">
       {visibleAccounts.map((a, i) => {
         const isArchived = archived.has(a.address);
+        const isDragOver = dragOverAddr === a.address && dragAddr && dragAddr !== a.address;
+        const isDragging = dragAddr === a.address;
         return (
           <div
             key={a.address + i}
+            draggable
+            onDragStart={(e) => {
+              setDragAddr(a.address);
+              e.dataTransfer.effectAllowed = "move";
+              try { e.dataTransfer.setData("text/plain", a.address); } catch { /* noop */ }
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              if (dragOverAddr !== a.address) setDragOverAddr(a.address);
+            }}
+            onDragLeave={() => {
+              if (dragOverAddr === a.address) setDragOverAddr(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const from = dragAddr ?? e.dataTransfer.getData("text/plain");
+              if (from) reorder(from, a.address);
+              setDragAddr(null);
+              setDragOverAddr(null);
+            }}
+            onDragEnd={() => { setDragAddr(null); setDragOverAddr(null); }}
             className={`group relative rounded-md border transition ${
               i === activeIdx
                 ? "border-primary bg-primary/5"
                 : "border-border hover:border-foreground/30"
-            } ${isArchived ? "opacity-60" : ""}`}
+            } ${isArchived ? "opacity-60" : ""} ${isDragging ? "opacity-40" : ""} ${
+              isDragOver ? "ring-2 ring-primary/60" : ""
+            }`}
           >
+            <span
+              className="absolute left-1 top-1/2 -translate-y-1/2 cursor-grab text-muted-foreground opacity-0 transition group-hover:opacity-100 active:cursor-grabbing"
+              title="Drag to reorder"
+              aria-hidden
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </span>
             <button
               type="button"
               onClick={() => { setActiveIdx(i); setMobileListOpen(false); }}
-              className="w-full px-3 py-2 pr-9 text-left"
+              className="w-full pl-5 pr-9 py-2 text-left"
             >
               <div className="flex items-center justify-between text-xs gap-2">
                 {renamingAddress === a.address ? (
