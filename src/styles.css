@@ -137,6 +137,12 @@
     border-color: var(--color-border);
   }
 
+  html {
+    /* Always reserve scrollbar space so tab switches that change content
+       height (e.g. Receive → History) don't shift the layout horizontally. */
+    scrollbar-gutter: stable;
+  }
+
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
