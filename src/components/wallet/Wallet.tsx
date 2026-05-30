@@ -216,6 +216,8 @@ export function Wallet() {
 
     const newBlob = await encryptJson(updated, passphrase);
     saveVault(newBlob);
+    triggerVaultDownload();
+    toast.success("Encrypted backup downloaded — keep it safe");
     (updated as { mnemonic?: string }).mnemonic = undefined;
     (v as { mnemonic?: string }).mnemonic = undefined;
     setSession((s) =>
