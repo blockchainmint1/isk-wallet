@@ -1131,19 +1131,17 @@ function WalletScreen({
       <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <button
           type="button"
-          disabled={!hasMnemonic}
           onClick={() => { setAddType("legacy"); setAddOpen(true); setImportOpen(false); }}
-          className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-          title="Derive next Legacy (T…) address"
+          className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground"
+          title="Derive next Legacy (T…) address from your seed"
         >
           <Plus className="h-3.5 w-3.5" /> Add Legacy Address
         </button>
         <button
           type="button"
-          disabled={!hasMnemonic}
           onClick={() => { setAddType("segwit"); setAddOpen(true); setImportOpen(false); }}
-          className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-          title="Derive next SegWit (txc1q…) address"
+          className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground"
+          title="Derive next SegWit (txc1q…) address from your seed"
         >
           <Plus className="h-3.5 w-3.5" /> Add SegWit Address
         </button>
