@@ -58,12 +58,13 @@ interface Props {
   onDone?: () => void;
 }
 
-type Step = "decrypt" | "newpass" | "showseed" | "sweep";
+type Step = "decrypt" | "newpass" | "showseed" | "confirm" | "sweep";
 
 const STEPS: { id: Step; label: string }[] = [
   { id: "decrypt", label: "Decrypt old wallet" },
   { id: "newpass", label: "Set new passphrase" },
   { id: "showseed", label: "Save recovery phrase" },
+  { id: "confirm", label: "Confirm words" },
   { id: "sweep", label: "Sweep to new wallet" },
 ];
 
@@ -632,13 +633,31 @@ export function MigrationScreen({ onDone }: Props) {
                 </div>
               </div>
 
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={() => {
+                    setChallengeIdx(pickIndices(3, newMnemonic.split(" ").length));
+                    setChallengeAnswers(["", "", ""]);
+                    setStep("confirm");
+                  }}
+                >
+                  I've written it down — continue
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Step 4: confirm words */}
+          {step === "confirm" && newMnemonic && challengeIdx && (
+            <div className="space-y-3">
               <div className="rounded-md border border-border bg-background/60 p-3">
                 <div className="mb-2 text-sm font-medium">
-                  Confirm you saved it
+                  Confirm you saved your recovery phrase
                 </div>
                 <p className="mb-3 text-xs text-muted-foreground">
-                  Type the requested words from your phrase to continue. Use
-                  "Show" above if you need to re-check.
+                  Type the requested words from your phrase to continue. If you
+                  need to re-check, go back to the previous step.
                 </p>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {challengeIdx.map((idx, i) => {
@@ -680,6 +699,15 @@ export function MigrationScreen({ onDone }: Props) {
               </div>
 
               <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSeedVisible(true);
+                    setStep("showseed");
+                  }}
+                >
+                  Back to phrase
+                </Button>
                 <Button
                   onClick={() => setStep("sweep")}
                   disabled={!challengePassed}

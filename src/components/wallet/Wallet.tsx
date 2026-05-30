@@ -446,17 +446,28 @@ function UnlockScreen({
       return;
     }
     setBusy(true);
+    let payload: VaultPayload;
     try {
-      const payload = await decryptJson<VaultPayload>(blob, pass);
-      recordSuccess();
-      onUnlocked(payload);
-      // Scrub local references.
-      setPass("");
-      (payload as { mnemonic?: string }).mnemonic = undefined;
+      payload = await decryptJson<VaultPayload>(blob, pass);
     } catch {
       const { lockedUntil } = recordFailure();
       setLockMs(Math.max(0, lockedUntil - Date.now()));
       toast.error("Wrong passphrase");
+      setBusy(false);
+      return;
+    }
+    recordSuccess();
+    try {
+      await onUnlocked(payload);
+      setPass("");
+      (payload as { mnemonic?: string }).mnemonic = undefined;
+    } catch (e) {
+      devError("onUnlocked failed:", e);
+      toast.error(
+        e instanceof Error
+          ? `Unlocked, but loading wallet failed: ${e.message}`
+          : "Unlocked, but loading wallet failed",
+      );
     } finally {
       setBusy(false);
     }
