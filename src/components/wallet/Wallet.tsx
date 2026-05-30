@@ -355,7 +355,7 @@ export function Wallet() {
             onCreate={() => setStage("create")}
           />
         )}
-        {(stage === "create" || stage === "import") && (
+        {(stage === "create" || stage === "import" || stage === "restore") && (
           <CreateOrImportScreen
             mode={stage}
             switchMode={(m) => setStage(m)}
