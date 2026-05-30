@@ -983,7 +983,7 @@ function WalletScreen({
 
 /* ───────────────────────── Account panel ───────────────────────── */
 
-function AccountPanel({ account }: { account: AccountKey }) {
+function AccountPanel({ account, ownLabelByAddress }: { account: AccountKey; ownLabelByAddress: Map<string, string> }) {
   const [balance, setBalance] = useState<{ confirmed: number; unconfirmed: number; total: number } | null>(null);
   const [info, setInfo] = useState<AddressInfo | null>(null);
   const [txs, setTxs] = useState<Tx[] | null>(null);
