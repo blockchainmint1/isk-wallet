@@ -38,7 +38,7 @@ import {
   type AddressType,
 } from "@/lib/txc/wallet";
 import { esplora, addressBalanceSats, partitionMatureUtxos, type AddressInfo, type Tx, type Utxo } from "@/lib/txc/esplora";
-import { satsToTxc, txcToSats, formatTxc } from "@/lib/txc/units";
+import { satsToTxc, txcToSats, formatTxc, satsToTxcShort } from "@/lib/txc/units";
 import { fetchTxcPrice, formatUsd, satsToUsd } from "@/lib/txc/price";
 import {
   TXC_DEFAULT_FEE_RATE,
