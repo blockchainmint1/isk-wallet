@@ -1920,7 +1920,7 @@ function SendPanel({
                   <Input
                     value={r.address}
                     onChange={(e) => updateRecipient(i, { address: e.target.value })}
-                    placeholder="T…"
+                    placeholder="isk1q… or K…"
                     className="font-mono text-xs sm:text-sm"
                   />
                   <ContactsPicker
