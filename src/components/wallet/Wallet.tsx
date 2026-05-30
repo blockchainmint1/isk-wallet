@@ -66,7 +66,7 @@ import { SettingsDialog } from "@/components/wallet/SettingsDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 
-type Stage = "boot" | "unlock" | "create" | "import" | "restore" | "wallet" | "storage-error";
+type Stage = "boot" | "migrate" | "unlock" | "create" | "import" | "restore" | "wallet" | "storage-error";
 
 // In-memory derived wallet state — never contains mnemonic or passphrase.
 interface WalletSession {
