@@ -104,6 +104,23 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
 }
 
 
+function triggerVaultDownload(): void {
+  if (typeof window === "undefined") return;
+  const blob = loadVault();
+  if (!blob) return;
+  const text = JSON.stringify(blob, null, 2);
+  const file = new Blob([text], { type: "application/json" });
+  const url = URL.createObjectURL(file);
+  const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `txc-wallet-backup-${ts}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function Wallet() {
   const [stage, setStage] = useState<Stage>("boot");
   const [session, setSession] = useState<WalletSession | null>(null);
