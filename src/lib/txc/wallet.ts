@@ -247,6 +247,13 @@ export async function validateTxcAddress(addr: string): Promise<boolean> {
   }
 }
 
+/** Export the active private key for any account as a compressed WIF string. */
+export async function getAccountWif(account: AccountKey): Promise<string> {
+  const signer = await account.getSigner();
+  if (!signer.privateKey) throw new Error("This account does not expose a private key");
+  return wifEncode(signer.privateKey);
+}
+
 /** Conservative vbyte cost for one input of the given type. */
 function inputVBytes(type: AddressType): number {
   return type === "segwit" ? 68 : 148;
