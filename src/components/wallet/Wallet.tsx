@@ -505,6 +505,27 @@ function CreateOrImportScreen({
   }, [mode, mnemonic]);
 
   const save = async () => {
+    if (mode === "restore") {
+      if (!restoreBlob) return toast.error("Choose a backup file first");
+      if (!pass1) return toast.error("Enter the passphrase used to encrypt the backup");
+      setBusy(true);
+      try {
+        const payload = await decryptJson<VaultPayload>(restoreBlob, pass1);
+        saveVault(restoreBlob);
+        onCreated(payload);
+        setPass1("");
+        setPass2("");
+        setRestoreBlob(null);
+        setRestoreFileName("");
+      } catch (e) {
+        devError(e);
+        toast.error("Wrong passphrase or corrupt backup file");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     if (pass1.length < 12) return toast.error("Passphrase must be at least 12 characters");
     if (pass1 !== pass2) return toast.error("Passphrases don't match");
 
@@ -558,6 +579,23 @@ function CreateOrImportScreen({
       toast.error("Failed to create wallet");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const onPickBackup = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as EncryptedBlob;
+      if (!parsed || parsed.v !== 1 || !parsed.salt || !parsed.iv || !parsed.ct) {
+        throw new Error("Not a TXC wallet backup file");
+      }
+      setRestoreBlob(parsed);
+      setRestoreFileName(file.name);
+    } catch (e) {
+      setRestoreBlob(null);
+      setRestoreFileName("");
+      toast.error(e instanceof Error ? e.message : "Could not read backup file");
     }
   };
 
