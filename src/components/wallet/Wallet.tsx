@@ -231,7 +231,7 @@ export function Wallet() {
   // Skips WIFs whose address is already present. Returns how many were added.
   const importWifBulk = async (
     passphrase: string,
-    items: { wif: string; label?: string }[],
+    items: { wif: string; label?: string; type?: AddressType }[],
   ): Promise<number> => {
     const blob = loadVault();
     if (!blob) throw new Error("Vault missing");
@@ -245,9 +245,10 @@ export function Wallet() {
       const wif = it.wif.trim();
       if (!wif || existingWifs.has(wif)) continue;
       try {
-        const acct = await importWif(wif, it.label?.trim() || undefined);
+        const type: AddressType = it.type ?? "legacy";
+        const acct = await importWif(wif, it.label?.trim() || undefined, type);
         if (session?.accounts.some((a) => a.address === acct.address)) continue;
-        importedList.push({ wif, label: acct.label });
+        importedList.push({ wif, label: acct.label, type });
         existingWifs.add(wif);
         newAccounts.push(acct);
         added += 1;
