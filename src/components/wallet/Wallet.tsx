@@ -36,6 +36,7 @@ import {
   verifyMessage,
   type AccountKey,
   type AddressType,
+  getAccountWif,
 } from "@/lib/txc/wallet";
 import { esplora, addressBalanceSats, partitionMatureUtxos, type AddressInfo, type Tx, type Utxo } from "@/lib/txc/esplora";
 import { satsToTxc, txcToSats, formatTxc, satsToTxcShort } from "@/lib/txc/units";
