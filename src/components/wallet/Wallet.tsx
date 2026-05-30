@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useCallback, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { Scanner } from "@yudiel/react-qr-scanner";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight } from "lucide-react";
+import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight, Archive, ArchiveRestore } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { devError } from "@/lib/txc/log";
 import {
@@ -49,6 +49,7 @@ import {
 import { copySensitive } from "@/lib/txc/clipboard";
 import { recordFailure, recordSuccess, remainingLockMs } from "@/lib/txc/throttle";
 import { decryptLegacyBackup } from "@/lib/txc/legacy-backup";
+import { loadArchived, setArchived as persistArchived } from "@/lib/txc/archive";
 
 
 type Stage = "boot" | "unlock" | "create" | "import" | "wallet" | "storage-error";
@@ -702,9 +703,26 @@ function WalletScreen({
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const [sweepOpen, setSweepOpen] = useState(false);
 
+  const [archived, setArchivedState] = useState<Set<string>>(() => loadArchived());
+  const [showArchived, setShowArchived] = useState(false);
+
+  const visibleAccounts = useMemo(
+    () => (showArchived ? accounts : accounts.filter((a) => !archived.has(a.address))),
+    [accounts, archived, showArchived],
+  );
+  const archivedCount = useMemo(
+    () => accounts.reduce((n, a) => n + (archived.has(a.address) ? 1 : 0), 0),
+    [accounts, archived],
+  );
+
+  const toggleArchive = (address: string) => {
+    const next = persistArchived(address, !archived.has(address));
+    setArchivedState(new Set(next));
+  };
+
   useEffect(() => {
-    setActiveIdx((idx) => Math.min(idx, Math.max(0, accounts.length - 1)));
-  }, [accounts.length]);
+    setActiveIdx((idx) => Math.min(idx, Math.max(0, visibleAccounts.length - 1)));
+  }, [visibleAccounts.length]);
 
   const handleAdd = async () => {
     setAddBusy(true);
@@ -743,46 +761,73 @@ function WalletScreen({
     );
   }
 
-  const active = accounts[activeIdx];
+  const active = visibleAccounts[activeIdx] ?? visibleAccounts[0];
 
   const accountList = (
     <div className="space-y-1">
-      {accounts.map((a, i) => (
-        <button
-          key={a.address + i}
-          onClick={() => { setActiveIdx(i); setMobileListOpen(false); }}
-          className={`w-full rounded-md border px-3 py-2 text-left transition ${
-            i === activeIdx
-              ? "border-primary bg-primary/5"
-              : "border-border hover:border-foreground/30"
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs gap-2">
-            <span className="font-medium truncate">{a.label}</span>
-            <div className="flex items-center gap-1 shrink-0">
-              <Badge
-                variant="outline"
-                className={a.type === "segwit"
-                  ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
-                  : "border-amber-500/40 text-amber-700 dark:text-amber-400"}
-              >
-                {a.type === "segwit" ? "SegWit" : "Legacy"}
-              </Badge>
-              {a.index === -1 && <Badge variant="secondary">WIF</Badge>}
-            </div>
+      {visibleAccounts.map((a, i) => {
+        const isArchived = archived.has(a.address);
+        return (
+          <div
+            key={a.address + i}
+            className={`group relative rounded-md border transition ${
+              i === activeIdx
+                ? "border-primary bg-primary/5"
+                : "border-border hover:border-foreground/30"
+            } ${isArchived ? "opacity-60" : ""}`}
+          >
+            <button
+              type="button"
+              onClick={() => { setActiveIdx(i); setMobileListOpen(false); }}
+              className="w-full px-3 py-2 pr-9 text-left"
+            >
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="font-medium truncate">{a.label}</span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Badge
+                    variant="outline"
+                    className={a.type === "segwit"
+                      ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                      : "border-amber-500/40 text-amber-700 dark:text-amber-400"}
+                  >
+                    {a.type === "segwit" ? "SegWit" : "Legacy"}
+                  </Badge>
+                  {a.index === -1 && <Badge variant="secondary">WIF</Badge>}
+                </div>
+              </div>
+              <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+                {a.address}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); toggleArchive(a.address); }}
+              title={isArchived ? "Unarchive (show in main list)" : "Archive (hide from main list)"}
+              className="absolute right-1.5 top-1.5 rounded p-1 text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground group-hover:opacity-100 focus:opacity-100"
+            >
+              {isArchived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+            </button>
           </div>
-          <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-            {a.address}
-          </div>
-        </button>
-      ))}
+        );
+      })}
+      {visibleAccounts.length === 0 && (
+        <p className="rounded-md border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
+          All accounts are archived.
+        </p>
+      )}
     </div>
   );
 
   const sidebarControls = (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Accounts ({accounts.length})</h2>
+        <h2 className="text-sm font-semibold">
+          Accounts ({visibleAccounts.length}
+          {archivedCount > 0 && (
+            <span className="text-muted-foreground"> · {archivedCount} archived</span>
+          )}
+          )
+        </h2>
         <div className="flex items-center gap-1">
           {hasMnemonic && (
             <>
@@ -802,6 +847,16 @@ function WalletScreen({
           </Button>
         </div>
       </div>
+      {archivedCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowArchived((s) => !s)}
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border px-2 py-1 text-[11px] text-muted-foreground transition hover:border-foreground/30 hover:text-foreground"
+        >
+          {showArchived ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+          {showArchived ? "Hide archived" : `Show ${archivedCount} archived`}
+        </button>
+      )}
       {addOpen && (
         <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
           <Label htmlFor="addpass" className="text-xs">
@@ -870,8 +925,8 @@ function WalletScreen({
         >
           <div className="min-w-0 text-left">
             <div className="text-xs text-muted-foreground">Active account</div>
-            <div className="truncate text-sm font-medium">{active.label}</div>
-            <div className="truncate font-mono text-[11px] text-muted-foreground">{active.address}</div>
+            <div className="truncate text-sm font-medium">{active?.label ?? "—"}</div>
+            <div className="truncate font-mono text-[11px] text-muted-foreground">{active?.address ?? "No visible accounts"}</div>
           </div>
           <ChevronDown className={`h-4 w-4 shrink-0 transition ${mobileListOpen ? "rotate-180" : ""}`} />
         </button>
@@ -885,7 +940,13 @@ function WalletScreen({
       <aside className="hidden md:block">{sidebarControls}</aside>
 
       <section className="min-w-0">
-        <AccountPanel key={active.address} account={active} />
+        {active ? (
+          <AccountPanel key={active.address} account={active} />
+        ) : (
+          <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+            All accounts are archived. Click <span className="font-medium">Show archived</span> in the sidebar to bring them back.
+          </div>
+        )}
       </section>
 
       <SweepDialog
