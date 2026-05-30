@@ -133,20 +133,26 @@ export function Wallet() {
   };
 
   // Re-prompt for passphrase, derive next account, persist, return updated session.
-  const addDerivedAccount = async (passphrase: string): Promise<void> => {
+  const addDerivedAccount = async (passphrase: string, type: AddressType = "legacy"): Promise<void> => {
     const blob = loadVault();
     if (!blob) throw new Error("Vault missing");
     const v = await decryptJson<VaultPayload>(blob, passphrase);
     if (!v.mnemonic) throw new Error("No seed in this wallet");
-    const nextIdx = (v.derivedCount ?? 1);
-    const newAcct = await deriveAccount(v.mnemonic, nextIdx);
-    const updated: VaultPayload = { ...v, derivedCount: nextIdx + 1 };
+    const nextIdx = type === "segwit"
+      ? (v.segwitDerivedCount ?? 0)
+      : (v.derivedCount ?? 1);
+    const newAcct = await deriveAccount(v.mnemonic, nextIdx, type);
+    const updated: VaultPayload = {
+      ...v,
+      derivedCount: type === "legacy" ? nextIdx + 1 : (v.derivedCount ?? 1),
+      segwitDerivedCount: type === "segwit" ? nextIdx + 1 : (v.segwitDerivedCount ?? 0),
+    };
     const newBlob = await encryptJson(updated, passphrase);
     saveVault(newBlob);
     (updated as { mnemonic?: string }).mnemonic = undefined;
     (v as { mnemonic?: string }).mnemonic = undefined;
     setSession((s) =>
-      s ? { ...s, accounts: [...s.accounts, newAcct], derivedCount: nextIdx + 1 } : s,
+      s ? { ...s, accounts: [...s.accounts, newAcct], derivedCount: updated.derivedCount } : s,
     );
   };
 
