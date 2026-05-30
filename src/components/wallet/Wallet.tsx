@@ -14,6 +14,9 @@ import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, Scan
 import { loadOrder, saveOrder, applyOrder } from "@/lib/txc/order";
 
 import { LegacyMigrationCard } from "@/components/wallet/LegacyMigrationCard";
+import { MigrationScreen } from "@/components/wallet/MigrationScreen";
+import { hasLegacyWalletData } from "@/lib/txc/legacy-import";
+import { isMigrationDone } from "@/lib/txc/legacy-detect";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { devError } from "@/lib/txc/log";
 import {
