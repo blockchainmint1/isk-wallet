@@ -50,6 +50,9 @@ import { copySensitive } from "@/lib/txc/clipboard";
 import { recordFailure, recordSuccess, remainingLockMs } from "@/lib/txc/throttle";
 import { decryptLegacyBackup } from "@/lib/txc/legacy-backup";
 import { loadArchived, setArchived as persistArchived } from "@/lib/txc/archive";
+import { useContacts, upsertContact, getContact, type Contact } from "@/lib/txc/contacts";
+import { ContactsDialog } from "@/components/wallet/ContactsDialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 
 type Stage = "boot" | "unlock" | "create" | "import" | "wallet" | "storage-error";
