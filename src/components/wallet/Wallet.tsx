@@ -1154,7 +1154,7 @@ function WalletScreen({
       {addOpen && (
         <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
           <Label htmlFor="addpass" className="text-xs">
-            Re-enter passphrase to derive next {addType === "segwit" ? "SegWit (txc1q…)" : "Legacy (T…)"} address
+            Re-enter passphrase to derive next {addType === "segwit" ? "SegWit (isk1q…)" : "Legacy (K…)"} address
           </Label>
           <Input
             id="addpass"
@@ -1216,7 +1216,7 @@ function WalletScreen({
           type="button"
           onClick={() => { setAddType("legacy"); setAddOpen(true); setImportOpen(false); }}
           className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground"
-          title="Derive next Legacy (T…) address from your seed"
+          title="Derive next Legacy (K…) address from your seed"
         >
           <Plus className="h-3.5 w-3.5" /> Add Legacy Address
         </button>
@@ -1224,7 +1224,7 @@ function WalletScreen({
           type="button"
           onClick={() => { setAddType("segwit"); setAddOpen(true); setImportOpen(false); }}
           className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-border bg-muted/20 px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-foreground/40 hover:bg-muted/40 hover:text-foreground"
-          title="Derive next SegWit (txc1q…) address from your seed"
+          title="Derive next SegWit (isk1q…) address from your seed"
         >
           <Plus className="h-3.5 w-3.5" /> Add SegWit Address
         </button>
@@ -1430,7 +1430,7 @@ function AccountPanel({
                 size="sm"
                 variant="ghost"
                 className="h-7 w-7 p-0"
-                title="View address on mempool.texitcoin.org"
+                title="View address on mempool.iskandercoin.com"
                 asChild
               >
                 <a href={TXC_EXPLORER_ADDR(account.address)} target="_blank" rel="noreferrer">
@@ -1937,7 +1937,7 @@ function SendPanel({
                       onScan={(results) => {
                         const text = results[0]?.rawValue;
                         if (text) {
-                          updateRecipient(i, { address: text.replace(/^texitcoin:/i, "").split("?")[0] });
+                          updateRecipient(i, { address: text.replace(/^iskander:/i, "").split("?")[0] });
                           setScanningIdx(null);
                         }
                       }}
