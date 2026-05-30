@@ -731,11 +731,17 @@ function WalletScreen({
   onAddDerived,
   onImportMore,
   onImportWifBulk,
+  onChangePassphrase,
+  onDownloadBackup,
+  onRevealWif,
 }: {
   session: WalletSession;
   onAddDerived: (passphrase: string, type: AddressType) => Promise<void>;
   onImportMore: (passphrase: string, value: string, label?: string) => Promise<void>;
   onImportWifBulk: (passphrase: string, items: { wif: string; label?: string }[]) => Promise<number>;
+  onChangePassphrase: (current: string, next: string) => Promise<void>;
+  onDownloadBackup: () => void;
+  onRevealWif: (passphrase: string, address: string) => Promise<string>;
 }) {
   const { accounts, hasMnemonic } = session;
   const [activeIdx, setActiveIdx] = useState(0);
