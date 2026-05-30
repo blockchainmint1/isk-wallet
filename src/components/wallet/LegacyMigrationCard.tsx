@@ -40,7 +40,7 @@ import { hasVault, saveVault, type VaultPayload } from "@/lib/txc/storage";
 import { importWif, generateMnemonic, deriveAccount, buildAndSignSweep, type AccountKey } from "@/lib/txc/wallet";
 import { esplora } from "@/lib/txc/esplora";
 import { TXC_DEFAULT_FEE_RATE, TXC_EXPLORER_TX } from "@/lib/txc/network";
-import { satsToTxc, formatTxc } from "@/lib/txc/units";
+import { formatTxc } from "@/lib/txc/units";
 import { copySensitive } from "@/lib/txc/clipboard";
 
 interface Props {
