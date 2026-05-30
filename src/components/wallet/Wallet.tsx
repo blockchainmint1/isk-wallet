@@ -53,6 +53,7 @@ import { decryptLegacyBackup } from "@/lib/txc/legacy-backup";
 import { loadArchived, setArchived as persistArchived } from "@/lib/txc/archive";
 import { useContacts, upsertContact, getContact, type Contact } from "@/lib/txc/contacts";
 import { ContactsDialog } from "@/components/wallet/ContactsDialog";
+import { SettingsDialog } from "@/components/wallet/SettingsDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 
