@@ -873,17 +873,20 @@ function WalletScreen({
 
 function AccountPanel({ account }: { account: AccountKey }) {
   const [balance, setBalance] = useState<{ confirmed: number; unconfirmed: number; total: number } | null>(null);
+  const [info, setInfo] = useState<AddressInfo | null>(null);
   const [txs, setTxs] = useState<Tx[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const usd = useTxcPrice();
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [info, history] = await Promise.all([
+      const [next, history] = await Promise.all([
         esplora.addressInfo(account.address),
         esplora.addressTxs(account.address),
       ]);
-      setBalance(addressBalanceSats(info));
+      setInfo(next);
+      setBalance(addressBalanceSats(next));
       setTxs(history);
     } catch (e) {
       devError(e);
