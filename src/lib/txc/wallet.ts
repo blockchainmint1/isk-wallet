@@ -6,7 +6,9 @@ import { pbkdf2 } from "@noble/hashes/pbkdf2";
 import bs58check from "bs58check";
 
 import { BIP39_ENGLISH_WORDLIST } from "./bip39-wordlist";
-import { TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
+import { TXC_BIP84_BASE, TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
+
+export type AddressType = "legacy" | "segwit";
 
 const BIP39_WORDS: readonly string[] = BIP39_ENGLISH_WORDLIST;
 
