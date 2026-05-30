@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight, Archive, ArchiveRestore, BookUser } from "lucide-react";
+import { Copy, Eye, EyeOff, Loader2, LogOut, Plus, QrCode, RefreshCw, Send, ScanLine, ExternalLink, Trash2, FileSignature, Terminal, KeyRound, ChevronDown, Download, Activity, Gauge, Hash, DollarSign, ArrowDownLeft, ArrowUpRight, Archive, ArchiveRestore, BookUser, Settings, ShieldAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { devError } from "@/lib/txc/log";
 import {
@@ -36,6 +36,7 @@ import {
   verifyMessage,
   type AccountKey,
   type AddressType,
+  getAccountWif,
 } from "@/lib/txc/wallet";
 import { esplora, addressBalanceSats, partitionMatureUtxos, type AddressInfo, type Tx, type Utxo } from "@/lib/txc/esplora";
 import { satsToTxc, txcToSats, formatTxc, satsToTxcShort } from "@/lib/txc/units";
@@ -52,6 +53,7 @@ import { decryptLegacyBackup } from "@/lib/txc/legacy-backup";
 import { loadArchived, setArchived as persistArchived } from "@/lib/txc/archive";
 import { useContacts, upsertContact, getContact, type Contact } from "@/lib/txc/contacts";
 import { ContactsDialog } from "@/components/wallet/ContactsDialog";
+import { SettingsDialog } from "@/components/wallet/SettingsDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 
@@ -237,6 +239,50 @@ export function Wallet() {
 
 
 
+  // Re-encrypt the entire vault under a new passphrase.
+  const changePassphrase = async (current: string, next: string): Promise<void> => {
+    if (next.length < 12) throw new Error("New passphrase must be at least 12 characters");
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, current);
+    const newBlob = await encryptJson(v, next);
+    saveVault(newBlob);
+    (v as { mnemonic?: string }).mnemonic = undefined;
+  };
+
+  // Download the encrypted vault blob exactly as it sits in localStorage.
+  // No passphrase required to read it — it's already encrypted.
+  const downloadBackup = (): void => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const text = JSON.stringify(blob, null, 2);
+    const file = new Blob([text], { type: "application/json" });
+    const url = URL.createObjectURL(file);
+    const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `txc-wallet-backup-${ts}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  // Reveal the WIF private key for a single address. Always requires passphrase.
+  const revealWif = async (passphrase: string, address: string): Promise<string> => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, passphrase);
+    try {
+      const accs = await deriveAllAccounts(v);
+      const match = accs.find((a) => a.address === address);
+      if (!match) throw new Error("Address not found in this vault");
+      return await getAccountWif(match);
+    } finally {
+      (v as { mnemonic?: string }).mnemonic = undefined;
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Toaster richColors position="top-center" />
@@ -301,8 +347,10 @@ export function Wallet() {
             onAddDerived={addDerivedAccount}
             onImportMore={importMore}
             onImportWifBulk={importWifBulk}
+            onChangePassphrase={changePassphrase}
+            onDownloadBackup={downloadBackup}
+            onRevealWif={revealWif}
           />
-
         )}
       </main>
 
@@ -684,11 +732,17 @@ function WalletScreen({
   onAddDerived,
   onImportMore,
   onImportWifBulk,
+  onChangePassphrase,
+  onDownloadBackup,
+  onRevealWif,
 }: {
   session: WalletSession;
   onAddDerived: (passphrase: string, type: AddressType) => Promise<void>;
   onImportMore: (passphrase: string, value: string, label?: string) => Promise<void>;
   onImportWifBulk: (passphrase: string, items: { wif: string; label?: string }[]) => Promise<number>;
+  onChangePassphrase: (current: string, next: string) => Promise<void>;
+  onDownloadBackup: () => void;
+  onRevealWif: (passphrase: string, address: string) => Promise<string>;
 }) {
   const { accounts, hasMnemonic } = session;
   const [activeIdx, setActiveIdx] = useState(0);
@@ -706,6 +760,7 @@ function WalletScreen({
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const [sweepOpen, setSweepOpen] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const ownLabelByAddress = useMemo(() => {
     const m = new Map<string, string>();
@@ -858,6 +913,9 @@ function WalletScreen({
           <Button size="sm" variant="ghost" title="Restore & sweep old wallet backup" onClick={() => setSweepOpen(true)}>
             <Download className="h-4 w-4" />
           </Button>
+          <Button size="sm" variant="ghost" title="Backup, passphrase & keys" onClick={() => setSettingsOpen(true)}>
+            <Settings className="h-4 w-4" />
+          </Button>
         </div>
       </div>
       {archivedCount > 0 && (
@@ -973,6 +1031,14 @@ function WalletScreen({
         open={contactsOpen}
         onOpenChange={setContactsOpen}
         ownLabelByAddress={ownLabelByAddress}
+      />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        accounts={accounts}
+        onChangePassphrase={onChangePassphrase}
+        onDownloadBackup={onDownloadBackup}
+        onRevealWif={onRevealWif}
       />
     </div>
     </>
