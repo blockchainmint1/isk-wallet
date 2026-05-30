@@ -823,8 +823,12 @@ function WalletScreen({
     </div>
   );
 
+  const importedCount = accounts.filter((a) => a.index === -1).length;
+
   return (
-    <div className="grid gap-6 md:grid-cols-[260px_1fr]">
+    <>
+      <NetworkStatsCard accountCount={accounts.length} importedCount={importedCount} />
+      <div className="grid gap-6 md:grid-cols-[260px_1fr]">
       {/* Mobile: collapsible account switcher */}
       <div className="md:hidden">
         <button
@@ -859,6 +863,7 @@ function WalletScreen({
         onImportWifBulk={onImportWifBulk}
       />
     </div>
+    </>
   );
 }
 
