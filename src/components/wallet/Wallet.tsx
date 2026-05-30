@@ -580,6 +580,8 @@ function CreateOrImportScreen({
 
       const blob = await encryptJson(payload, pass1);
       saveVault(blob);
+      triggerVaultDownload();
+      toast.success("Encrypted backup downloaded — keep it safe");
       onCreated(payload);
       // Scrub sensitive locals from this component.
       setMnemonic("");
