@@ -2,22 +2,21 @@
 // and no new vault exists yet. Forces the user through a strict 4-step flow:
 //   1) decrypt the old keys with the OLD password
 //   2) set a NEW vault passphrase (we build a vault containing a fresh
-//      mnemonic + the imported WIFs, then force-download an encrypted backup)
-//   3) show the new recovery phrase; require an "I've saved it" ack
-//   4) auto-sweep all confirmed UTXOs from the imported accounts into the
-//      first address of the new mnemonic, broadcast, show result
+//      mnemonic + the imported WIFs, force-download an encrypted backup,
+//      and round-trip verify the saved vault before advancing)
+//   3) show the new recovery phrase; require a typed word-back challenge
+//   4) sweep REVIEW screen → explicit broadcast (never auto-fires)
 //
-// The user cannot skip ahead. The only escape hatch in step 1 is
-// "Discard old data", which wipes the legacy blobs and lets normal
-// wallet creation proceed.
+// Legacy localStorage data is never wiped by this flow except via the
+// explicit "Discard old data" button in step 1. The on-chain sweep is the
+// only irreversible action — it is gated behind two typed confirmations.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import {
   KeyRound,
@@ -30,6 +29,9 @@ import {
   Copy,
   CheckCircle2,
   Circle,
+  RefreshCw,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import {
   decryptLegacyFromLocalStorage,
@@ -37,8 +39,8 @@ import {
   type LegacyImportItem,
 } from "@/lib/txc/legacy-import";
 import { markMigrationDone } from "@/lib/txc/legacy-detect";
-import { encryptJson, type EncryptedBlob } from "@/lib/txc/crypto";
-import { saveVault, type VaultPayload } from "@/lib/txc/storage";
+import { encryptJson, decryptJson, type EncryptedBlob } from "@/lib/txc/crypto";
+import { loadVault, saveVault, type VaultPayload } from "@/lib/txc/storage";
 import {
   importWif,
   generateMnemonic,
@@ -46,7 +48,7 @@ import {
   buildAndSignSweep,
   type AccountKey,
 } from "@/lib/txc/wallet";
-import { esplora } from "@/lib/txc/esplora";
+import { esplora, type Utxo } from "@/lib/txc/esplora";
 import { TXC_DEFAULT_FEE_RATE, TXC_EXPLORER_TX } from "@/lib/txc/network";
 import { formatTxc } from "@/lib/txc/units";
 import { copySensitive } from "@/lib/txc/clipboard";
@@ -64,6 +66,10 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "showseed", label: "Save recovery phrase" },
   { id: "sweep", label: "Sweep to new wallet" },
 ];
+
+const MIGRATION_RECEIPT_KEY = "txc-migration-receipt";
+
+/* ───────────────────────── utils ───────────────────────── */
 
 function downloadBlob(filename: string, contents: string, mime = "text/plain") {
   const file = new Blob([contents], { type: mime });
@@ -86,6 +92,16 @@ function downloadEncryptedVault(blob: EncryptedBlob) {
   );
 }
 
+/** Pick `n` distinct indices in [0, len). Used for the word-back challenge. */
+function pickIndices(n: number, len: number): number[] {
+  if (n >= len) return Array.from({ length: len }, (_, i) => i);
+  const set = new Set<number>();
+  while (set.size < n) set.add(Math.floor(Math.random() * len));
+  return [...set].sort((a, b) => a - b);
+}
+
+/* ───────────────────────── component ───────────────────────── */
+
 export function MigrationScreen({ onDone }: Props) {
   const [step, setStep] = useState<Step>("decrypt");
   const [busy, setBusy] = useState(false);
@@ -101,9 +117,22 @@ export function MigrationScreen({ onDone }: Props) {
   // Step 3
   const [newMnemonic, setNewMnemonic] = useState<string | null>(null);
   const [newAddress, setNewAddress] = useState<string | null>(null);
-  const [seedSavedAck, setSeedSavedAck] = useState(false);
+  const [seedVisible, setSeedVisible] = useState(true);
+  const [challengeIdx, setChallengeIdx] = useState<number[] | null>(null);
+  const [challengeAnswers, setChallengeAnswers] = useState<string[]>([]);
 
-  // Step 4
+  // Step 4 — review
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [sweepInputs, setSweepInputs] = useState<
+    { account: AccountKey; utxos: { txid: string; vout: number; value: number }[] }[]
+  >([]);
+  const [feeRate, setFeeRate] = useState<number | null>(null);
+  const [estFee, setEstFee] = useState<number | null>(null);
+  const [estNet, setEstNet] = useState<number | null>(null);
+  const [confirmAddrTail, setConfirmAddrTail] = useState("");
+
+  // Step 4 — result
   const [sweepInfo, setSweepInfo] = useState<{
     txid?: string;
     amountSats?: number;
@@ -112,14 +141,7 @@ export function MigrationScreen({ onDone }: Props) {
     error?: string;
   } | null>(null);
 
-  // Auto-run the sweep once we land on step 4.
-  useEffect(() => {
-    if (step === "sweep" && !sweepInfo && !busy) {
-      void runSweep();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
-
+  /* ─────────── Step 1: decrypt ─────────── */
   const decrypt = async () => {
     if (!oldPass) return toast.error("Enter the old wallet password");
     setBusy(true);
@@ -152,6 +174,7 @@ export function MigrationScreen({ onDone }: Props) {
     if (typeof window !== "undefined") window.location.reload();
   };
 
+  /* ─────────── Step 2: create vault (round-trip verified) ─────────── */
   const createVault = async () => {
     if (!decrypted) return;
     if (newPass1.length < 12) return toast.error("New passphrase must be at least 12 characters");
@@ -184,10 +207,25 @@ export function MigrationScreen({ onDone }: Props) {
       saveVault(blob);
       downloadEncryptedVault(blob);
 
+      // Round-trip: re-read from localStorage, decrypt, re-derive, compare.
+      // If ANY of this fails the on-chain sweep never happens.
+      const reread = loadVault();
+      if (!reread) throw new Error("Vault wasn't saved to browser storage");
+      const roundTripped = await decryptJson<VaultPayload>(reread, newPass1);
+      if (!roundTripped.mnemonic) throw new Error("Round-trip check failed: no mnemonic");
+      const verifyAccount = await deriveAccount(roundTripped.mnemonic, 0, "segwit", "Main");
+      if (verifyAccount.address !== first.address) {
+        throw new Error("Round-trip check failed: derived address mismatch");
+      }
+
       setNewMnemonic(mnemonic);
       setNewAddress(first.address);
+      // Reset/regenerate the word-back challenge for this seed.
+      setChallengeIdx(pickIndices(3, mnemonic.split(" ").length));
+      setChallengeAnswers(["", "", ""]);
+      setSeedVisible(true);
       setStep("showseed");
-      toast.success("Encrypted backup downloaded — keep it safe");
+      toast.success("Vault saved & backup downloaded — verified");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Migration failed");
     } finally {
@@ -195,6 +233,7 @@ export function MigrationScreen({ onDone }: Props) {
     }
   };
 
+  /* ─────────── Step 3: show seed + word-back challenge ─────────── */
   const downloadSeed = () => {
     if (!newMnemonic || !newAddress) return;
     const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
@@ -214,10 +253,28 @@ export function MigrationScreen({ onDone }: Props) {
     toast.success("Recovery phrase copied");
   };
 
-  const runSweep = async () => {
+  const regenChallenge = () => {
+    if (!newMnemonic) return;
+    setChallengeIdx(pickIndices(3, newMnemonic.split(" ").length));
+    setChallengeAnswers(["", "", ""]);
+    setSeedVisible(true);
+  };
+
+  const challengePassed = useMemo(() => {
+    if (!newMnemonic || !challengeIdx) return false;
+    const words = newMnemonic.split(" ");
+    return challengeIdx.every(
+      (idx, i) =>
+        (challengeAnswers[i] ?? "").trim().toLowerCase() ===
+        (words[idx] ?? "").toLowerCase(),
+    );
+  }, [newMnemonic, challengeIdx, challengeAnswers]);
+
+  /* ─────────── Step 4: review (auto-fetch) → broadcast (manual) ─────────── */
+  const loadReview = async () => {
     if (!decrypted || !newAddress) return;
-    setBusy(true);
-    setSweepInfo(null);
+    setReviewLoading(true);
+    setReviewError(null);
     try {
       const accounts: AccountKey[] = [];
       for (const d of decrypted) {
@@ -231,10 +288,10 @@ export function MigrationScreen({ onDone }: Props) {
       const utxoLists = await Promise.all(
         accounts.map(async (a) => {
           try {
-            const u = await esplora.addressUtxos(a.address);
+            const u: Utxo[] = await esplora.addressUtxos(a.address);
             return u.filter((x) => x.status?.confirmed);
           } catch {
-            return [];
+            return [] as Utxo[];
           }
         }),
       );
@@ -250,22 +307,71 @@ export function MigrationScreen({ onDone }: Props) {
         }))
         .filter((g) => g.utxos.length > 0);
 
+      setSweepInputs(inputs);
+
       if (inputs.length === 0) {
-        setSweepInfo({ nothingToSweep: true });
-        markMigrationDone();
+        setFeeRate(null);
+        setEstFee(null);
+        setEstNet(null);
         return;
       }
 
       const fees = await esplora
         .feeRates()
         .catch(() => ({}) as Record<string, number>);
-      const feeRate = Math.max(
+      const rate = Math.max(
         1,
         Math.round(fees.halfHourFee ?? fees.hourFee ?? TXC_DEFAULT_FEE_RATE),
       );
+      setFeeRate(rate);
 
+      // Conservative vsize estimate matching buildAndSignSweep.
+      const inputCost = inputs
+        .flatMap((g) => g.utxos.map(() => (g.account.type === "segwit" ? 68 : 148)))
+        .reduce((a, b) => a + b, 0);
+      const estVBytes = 11 + inputCost + 34;
+      const fee = Math.max(estVBytes * rate, 250);
+      const totalIn = inputs
+        .flatMap((g) => g.utxos.map((u) => u.value))
+        .reduce((a, b) => a + b, 0);
+      setEstFee(fee);
+      setEstNet(totalIn - fee);
+    } catch (e) {
+      setReviewError(e instanceof Error ? e.message : "Failed to load sweep details");
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (step === "sweep" && !sweepInfo) {
+      void loadReview();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+
+  const totalIn = useMemo(
+    () =>
+      sweepInputs
+        .flatMap((g) => g.utxos.map((u) => u.value))
+        .reduce((a, b) => a + b, 0),
+    [sweepInputs],
+  );
+  const sourceAddrCount = sweepInputs.length;
+
+  const expectedTail = (newAddress ?? "").slice(-6).toUpperCase();
+  const tailMatches =
+    !!newAddress && confirmAddrTail.trim().toUpperCase() === expectedTail;
+
+  const broadcastSweep = async () => {
+    if (!newAddress || sweepInputs.length === 0) return;
+    if (!tailMatches) return toast.error("Confirmation does not match");
+    if (feeRate == null) return toast.error("Fee rate not loaded");
+
+    setBusy(true);
+    try {
       const built = await buildAndSignSweep({
-        inputs,
+        inputs: sweepInputs,
         destination: newAddress,
         feeRate,
       });
@@ -276,6 +382,21 @@ export function MigrationScreen({ onDone }: Props) {
         amountSats: built.sendAmount,
         feeSats: built.feeSats,
       });
+      try {
+        localStorage.setItem(
+          MIGRATION_RECEIPT_KEY,
+          JSON.stringify({
+            txid,
+            destination: newAddress,
+            amountSats: built.sendAmount,
+            feeSats: built.feeSats,
+            sourceCount: sourceAddrCount,
+            completedAt: Date.now(),
+          }),
+        );
+      } catch {
+        /* receipt is informational only */
+      }
       markMigrationDone();
       toast.success("Sweep broadcast — funds are on the way to your new wallet");
     } catch (e) {
@@ -286,7 +407,8 @@ export function MigrationScreen({ onDone }: Props) {
     }
   };
 
-  const skipSweep = () => {
+  const skipSweepAndContinue = () => {
+    // Used only when nothingToSweep OR after a failure the user can't get past.
     markMigrationDone();
     if (typeof window !== "undefined") window.location.reload();
   };
@@ -296,8 +418,16 @@ export function MigrationScreen({ onDone }: Props) {
     if (typeof window !== "undefined") window.location.reload();
   };
 
+  const retrySweep = () => {
+    setSweepInfo(null);
+    setConfirmAddrTail("");
+    void loadReview();
+  };
+
   /* ─────────────────── render ─────────────────── */
   const currentIdx = STEPS.findIndex((s) => s.id === step);
+  const nothingToSweep =
+    step === "sweep" && !reviewLoading && !reviewError && sweepInputs.length === 0;
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -315,7 +445,6 @@ export function MigrationScreen({ onDone }: Props) {
             before using the new wallet.
           </CardDescription>
 
-          {/* Step indicator */}
           <ol className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs">
             {STEPS.map((s, i) => {
               const isCurrent = i === currentIdx;
@@ -344,7 +473,7 @@ export function MigrationScreen({ onDone }: Props) {
         </CardHeader>
 
         <CardContent className="space-y-3">
-          {/* Step 1: decrypt */}
+          {/* Step 1 */}
           {step === "decrypt" && (
             <div className="space-y-3">
               <div className="space-y-2">
@@ -379,7 +508,7 @@ export function MigrationScreen({ onDone }: Props) {
             </div>
           )}
 
-          {/* Step 2: new passphrase */}
+          {/* Step 2 */}
           {step === "newpass" && decrypted && (
             <div className="space-y-3">
               <div className="rounded-md border border-border bg-background/60 p-3">
@@ -438,33 +567,56 @@ export function MigrationScreen({ onDone }: Props) {
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                We'll generate a brand-new recovery seed for you on the next
-                step, and immediately download an encrypted backup of this
-                wallet.
+                We'll generate a brand-new recovery seed, save your vault,
+                immediately download an encrypted backup, and verify it
+                decrypts before continuing.
               </p>
             </div>
           )}
 
-          {/* Step 3: show seed */}
-          {step === "showseed" && newMnemonic && newAddress && (
+          {/* Step 3 */}
+          {step === "showseed" && newMnemonic && newAddress && challengeIdx && (
             <div className="space-y-3">
               <div className="rounded-md border border-amber-500/50 bg-background/60 p-3">
-                <div className="mb-2 text-xs font-medium uppercase tracking-wide text-amber-600">
-                  New recovery phrase — write it down
+                <div className="mb-2 flex items-center justify-between">
+                  <div className="text-xs font-medium uppercase tracking-wide text-amber-600">
+                    New recovery phrase — write it down
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSeedVisible((v) => !v)}
+                  >
+                    {seedVisible ? (
+                      <>
+                        <EyeOff className="mr-1 h-3.5 w-3.5" /> Hide
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="mr-1 h-3.5 w-3.5" /> Show
+                      </>
+                    )}
+                  </Button>
                 </div>
-                <div className="grid grid-cols-3 gap-2 font-mono text-sm sm:grid-cols-4">
-                  {newMnemonic.split(" ").map((w, i) => (
-                    <div
-                      key={i}
-                      className="rounded border border-border bg-muted/40 px-2 py-1"
-                    >
-                      <span className="mr-1 text-xs text-muted-foreground">
-                        {i + 1}.
-                      </span>
-                      {w}
-                    </div>
-                  ))}
-                </div>
+                {seedVisible ? (
+                  <div className="grid grid-cols-3 gap-2 font-mono text-sm sm:grid-cols-4">
+                    {newMnemonic.split(" ").map((w, i) => (
+                      <div
+                        key={i}
+                        className="rounded border border-border bg-muted/40 px-2 py-1"
+                      >
+                        <span className="mr-1 text-xs text-muted-foreground">
+                          {i + 1}.
+                        </span>
+                        {w}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded border border-dashed border-border bg-muted/20 p-4 text-center text-xs text-muted-foreground">
+                    Phrase hidden. Click Show to reveal.
+                  </div>
+                )}
                 <div className="mt-3 text-xs text-muted-foreground">
                   Sweep destination (your new SegWit address):{" "}
                   <span className="break-all font-mono">{newAddress}</span>
@@ -480,52 +632,197 @@ export function MigrationScreen({ onDone }: Props) {
                 </div>
               </div>
 
-              <label className="flex items-start gap-2 text-sm">
-                <Checkbox
-                  checked={seedSavedAck}
-                  onCheckedChange={(v) => setSeedSavedAck(v === true)}
-                />
-                <span>
-                  I've saved the recovery phrase somewhere safe and understand
-                  it is the only way to restore this wallet.
-                </span>
-              </label>
+              <div className="rounded-md border border-border bg-background/60 p-3">
+                <div className="mb-2 text-sm font-medium">
+                  Confirm you saved it
+                </div>
+                <p className="mb-3 text-xs text-muted-foreground">
+                  Type the requested words from your phrase to continue. Use
+                  "Show" above if you need to re-check.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {challengeIdx.map((idx, i) => {
+                    const words = newMnemonic.split(" ");
+                    const expected = (words[idx] ?? "").toLowerCase();
+                    const value = challengeAnswers[i] ?? "";
+                    const good =
+                      value.trim().toLowerCase() === expected && value !== "";
+                    return (
+                      <div key={i} className="space-y-1">
+                        <Label className="text-xs">Word #{idx + 1}</Label>
+                        <Input
+                          value={value}
+                          onChange={(e) => {
+                            const next = [...challengeAnswers];
+                            next[i] = e.target.value;
+                            setChallengeAnswers(next);
+                          }}
+                          className={
+                            good
+                              ? "border-emerald-500/60 font-mono"
+                              : "font-mono"
+                          }
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="mt-2"
+                  onClick={regenChallenge}
+                >
+                  <RefreshCw className="mr-1 h-3.5 w-3.5" /> Ask different words
+                </Button>
+              </div>
 
               <div className="flex flex-wrap gap-2">
                 <Button
                   onClick={() => setStep("sweep")}
-                  disabled={!seedSavedAck}
+                  disabled={!challengePassed}
                 >
                   <ArrowRightLeft className="mr-2 h-4 w-4" />
-                  Continue &amp; sweep funds
+                  Continue to sweep review
                 </Button>
               </div>
             </div>
           )}
 
-          {/* Step 4: sweep */}
+          {/* Step 4 */}
           {step === "sweep" && (
             <div className="space-y-3">
-              {busy && !sweepInfo && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Gathering UTXOs, building &amp; broadcasting sweep
-                  transaction…
-                </div>
+              {/* Review (pre-broadcast) */}
+              {!sweepInfo && (
+                <>
+                  {reviewLoading && (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading UTXOs &amp; fee rates…
+                    </div>
+                  )}
+
+                  {reviewError && !reviewLoading && (
+                    <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                      <div className="font-medium text-destructive">
+                        Couldn't load sweep details
+                      </div>
+                      <div className="mt-1">{reviewError}</div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-3"
+                        onClick={loadReview}
+                      >
+                        <RefreshCw className="mr-2 h-3.5 w-3.5" /> Retry
+                      </Button>
+                    </div>
+                  )}
+
+                  {nothingToSweep && (
+                    <div className="rounded-md border border-border bg-background/60 p-3 text-sm">
+                      No confirmed funds were found in the recovered accounts.
+                      Your new wallet is ready — continue to unlock it.
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button size="sm" onClick={skipSweepAndContinue}>
+                          Continue to wallet
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={loadReview}
+                        >
+                          <RefreshCw className="mr-2 h-3.5 w-3.5" /> Check again
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!reviewLoading &&
+                    !reviewError &&
+                    sweepInputs.length > 0 &&
+                    feeRate != null &&
+                    estFee != null &&
+                    estNet != null && (
+                      <>
+                        <div className="rounded-md border border-border bg-background/60 p-3 text-sm">
+                          <div className="mb-2 text-sm font-medium">
+                            Review sweep transaction
+                          </div>
+                          <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-xs">
+                            <dt className="text-muted-foreground">From:</dt>
+                            <dd>
+                              {sourceAddrCount} address
+                              {sourceAddrCount === 1 ? "" : "es"} ·{" "}
+                              <strong>{formatTxc(totalIn)} TXC</strong>{" "}
+                              confirmed
+                            </dd>
+                            <dt className="text-muted-foreground">To:</dt>
+                            <dd className="break-all font-mono">{newAddress}</dd>
+                            <dt className="text-muted-foreground">Fee rate:</dt>
+                            <dd>{feeRate} sat/vB</dd>
+                            <dt className="text-muted-foreground">
+                              Estimated fee:
+                            </dt>
+                            <dd>{estFee.toLocaleString()} sat</dd>
+                            <dt className="text-muted-foreground">
+                              Net to new wallet:
+                            </dt>
+                            <dd>
+                              <strong>{formatTxc(estNet)} TXC</strong>
+                            </dd>
+                          </dl>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="mt-3"
+                            onClick={loadReview}
+                          >
+                            <RefreshCw className="mr-2 h-3.5 w-3.5" /> Refresh
+                          </Button>
+                        </div>
+
+                        <div className="rounded-md border border-amber-500/40 bg-background/60 p-3">
+                          <Label className="text-xs">
+                            To confirm, type the last 6 characters of your new
+                            address ({" "}
+                            <span className="font-mono">{expectedTail}</span> ):
+                          </Label>
+                          <Input
+                            className="mt-1 font-mono uppercase"
+                            value={confirmAddrTail}
+                            onChange={(e) =>
+                              setConfirmAddrTail(e.target.value)
+                            }
+                            autoComplete="off"
+                            spellCheck={false}
+                            maxLength={12}
+                          />
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <Button
+                              onClick={broadcastSweep}
+                              disabled={busy || !tailMatches}
+                            >
+                              {busy && (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              )}
+                              <ArrowRightLeft className="mr-2 h-4 w-4" />
+                              Broadcast sweep
+                            </Button>
+                          </div>
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            This is the only irreversible step. Once broadcast,
+                            your coins move on-chain to the new address.
+                          </p>
+                        </div>
+                      </>
+                    )}
+                </>
               )}
 
-              {sweepInfo?.nothingToSweep && (
-                <div className="rounded-md border border-border bg-background/60 p-3 text-sm">
-                  No confirmed funds were found in the recovered accounts. Your
-                  new wallet is ready — continue to unlock it.
-                  <div className="mt-3">
-                    <Button size="sm" onClick={continueToWallet}>
-                      Continue to wallet
-                    </Button>
-                  </div>
-                </div>
-              )}
-
+              {/* Success */}
               {sweepInfo?.txid && (
                 <div className="rounded-md border border-emerald-500/40 bg-emerald-500/5 p-3 text-sm">
                   <div className="mb-1 font-medium text-emerald-600">
@@ -558,6 +855,7 @@ export function MigrationScreen({ onDone }: Props) {
                 </div>
               )}
 
+              {/* Failure */}
               {sweepInfo?.error && (
                 <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
                   <div className="font-medium text-destructive">
@@ -566,18 +864,13 @@ export function MigrationScreen({ onDone }: Props) {
                   <div className="mt-1">{sweepInfo.error}</div>
                   <div className="mt-1 text-xs text-muted-foreground">
                     Your new wallet was still created and backed up. You can
-                    unlock it and retry the sweep from the wallet UI.
+                    retry, or continue and sweep from the wallet UI later.
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={runSweep}
-                      disabled={busy}
-                    >
+                    <Button size="sm" variant="outline" onClick={retrySweep}>
                       Retry sweep
                     </Button>
-                    <Button size="sm" onClick={skipSweep}>
+                    <Button size="sm" onClick={skipSweepAndContinue}>
                       Skip &amp; continue to wallet
                     </Button>
                   </div>
