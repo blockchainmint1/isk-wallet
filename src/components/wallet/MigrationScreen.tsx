@@ -631,8 +631,8 @@ export function MigrationScreen({ onDone }: Props) {
                     <Copy className="mr-2 h-3.5 w-3.5" /> Copy
                   </Button>
                 </div>
-                </div>
               </div>
+
 
               <div className="flex flex-wrap gap-2">
                 <Button
