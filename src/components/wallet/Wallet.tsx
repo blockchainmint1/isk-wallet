@@ -1643,6 +1643,72 @@ function AccountPanel({
           <HistoryList address={account.address} txs={txs} ownLabelByAddress={ownLabelByAddress} />
         </TabsContent>
       </Tabs>
+
+      <Dialog open={addCpOpen} onOpenChange={(o) => { setAddCpOpen(o); if (!o) setAddCpPass(""); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add {otherTypeLabel} counterpart</DialogTitle>
+            <DialogDescription>
+              Adds <span className="font-mono text-xs">{counterpart?.address}</span> to your wallet
+              using the same private key as <span className="font-medium">{account.label}</span>.
+              Enter your passphrase to re-encrypt the vault.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="add-cp-pass">Passphrase</Label>
+            <Input
+              id="add-cp-pass"
+              type="password"
+              value={addCpPass}
+              onChange={(e) => setAddCpPass(e.target.value)}
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && addCpPass && !addCpBusy) {
+                  e.preventDefault();
+                  (async () => {
+                    setAddCpBusy(true);
+                    try {
+                      await onAddCounterpart(addCpPass, account.address);
+                      toast.success(`${otherTypeLabel} counterpart added`);
+                      setAddCpOpen(false);
+                      setAddCpPass("");
+                      if (counterpart) onSelectAccount(counterpart.address);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Failed to add counterpart");
+                    } finally {
+                      setAddCpBusy(false);
+                    }
+                  })();
+                }
+              }}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setAddCpOpen(false)} disabled={addCpBusy}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!addCpPass || addCpBusy}
+              onClick={async () => {
+                setAddCpBusy(true);
+                try {
+                  await onAddCounterpart(addCpPass, account.address);
+                  toast.success(`${otherTypeLabel} counterpart added`);
+                  setAddCpOpen(false);
+                  setAddCpPass("");
+                  if (counterpart) onSelectAccount(counterpart.address);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to add counterpart");
+                } finally {
+                  setAddCpBusy(false);
+                }
+              }}
+            >
+              {addCpBusy ? "Adding…" : "Add to wallet"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
