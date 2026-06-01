@@ -1321,6 +1321,7 @@ function WalletScreen({
             ownLabelByAddress={ownLabelByAddress}
             allAccounts={accounts}
             onReveal={openReveal}
+            onAddCounterpart={onAddCounterpart}
             onSelectAccount={(address) => {
               const idx = visibleAccounts.findIndex((a) => a.address === address);
               if (idx >= 0) setActiveIdx(idx);
