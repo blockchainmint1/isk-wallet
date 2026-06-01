@@ -1386,6 +1386,9 @@ function AccountPanel({
   const [loading, setLoading] = useState(true);
   const usd = useTxcPrice();
   const [counterpart, setCounterpart] = useState<{ type: AddressType; address: string } | null>(null);
+  const [addCpOpen, setAddCpOpen] = useState(false);
+  const [addCpPass, setAddCpPass] = useState("");
+  const [addCpBusy, setAddCpBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
