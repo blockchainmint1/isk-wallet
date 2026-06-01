@@ -1,84 +1,61 @@
-## Goal
+## Problem
 
-Harden the irreversible parts of the migration so a user can't accidentally lose funds by clicking through too fast. The on-chain sweep is the single point of no return — everything else stays safely additive.
+`mempool.iskandercoin.com`'s electrs caps `/address/:addr/utxo` at 50k total history. The user's SegWit address has 54k+ funded outputs, so the endpoint returns `400 "Too many unspent transaction outputs (>50000)"`. Balance still loads (the aggregated `/address/:addr` endpoint works), but Send / refresh / counterpart-sweep all break because they call `esplora.addressUtxos()`.
 
-## What's already safe (no changes needed)
+Only ~1,141 actual UTXOs exist on this address — the limit is triggered by total history, not unspent count.
 
-- New vault is saved under a different localStorage key (`txc-wallet-vault-v1`) than legacy data (`private-key`, `wallet-list`). Creating the new vault never overwrites the old blob.
-- Migration flow has no auto-wipe path. Legacy data persists indefinitely unless the user explicitly destroys it.
-- The post-migration vault contains **both** the new HD mnemonic AND every imported legacy WIF as a regular account. Nothing is thrown away.
+## Approach
 
-## Changes — `src/components/wallet/MigrationScreen.tsx`
+Add a transparent fallback inside `esplora.addressUtxos()`: when the server returns 400, reconstruct the UTXO set by walking the address's tx history client-side, and cache the result so subsequent loads are fast.
 
-### 1. Round-trip verify the vault before showing the seed (Step 2 → Step 3)
+### Step 1 — Detect & branch in `src/lib/txc/esplora.ts`
 
-In `createVault`, after `saveVault(blob)` and the backup download:
-- Re-load the blob from localStorage.
-- Decrypt it with the just-entered passphrase.
-- Re-derive the first SegWit address from the decrypted mnemonic.
-- Assert it matches the `first.address` we generated in memory.
+- Refactor the inline `get()` helper so `addressUtxos` can inspect the response status and body. On HTTP 400 with body matching `/too many.*unspent/i`, fall through to the rebuild path instead of throwing.
+- All other errors keep throwing as today.
 
-If anything fails → throw, leave the user on Step 2 with a toast, never advance. This catches a corrupted save, a wrong passphrase, or library breakage before any irreversible action.
+### Step 2 — Client-side UTXO reconstruction
 
-### 2. Word-confirmation challenge in Step 3
+New helper `rebuildUtxosFromHistory(address)` in a new file `src/lib/txc/utxo-rebuild.ts`:
 
-Replace the "I've saved it" checkbox with a typed-back challenge:
-- Pick 3 random word indices (e.g. 2, 7, 11) at the moment the user clicks "I've written it down, verify".
-- Show 3 inputs labeled "Word #2", "Word #7", "Word #11".
-- "Continue to sweep" enables only when all 3 match (case-insensitive, trimmed).
-- A "Show phrase again" link reveals the words and resets the challenge if they got stuck (no penalty — we want them to confirm, not gotcha them).
+1. Load checkpoint from localStorage key `txc-utxo-cache-v1:<address>`:
+   ```ts
+   { tipHeight: number; lastSeenTxid: string | null; utxos: Utxo[] }
+   ```
+2. Page through confirmed history via `/address/:addr/txs/chain[/:last_seen_txid]` (25 txs/page, newest first), stopping when we hit `lastSeenTxid` or run out of pages.
+3. Also fetch `/address/:addr/txs/mempool` for unconfirmed state (always re-fetched fresh; never cached).
+4. For each tx (newest → oldest):
+   - For every `vout` paying this address → add `{txid, vout, value, status}` to the working set.
+   - For every `vin.prevout` spent from this address → remove the matching outpoint.
+5. Save updated `{tipHeight, lastSeenTxid: newestConfirmedTxid, utxos: confirmedOnly}` back to localStorage.
+6. Return `[...confirmedUtxos, ...mempoolDerivedUtxos]` in the same shape `esplora.addressUtxos()` returns today.
 
-Keep the download + copy buttons. The challenge is the gate, not the only path to memorize.
+Cold-cache cost for this address: ~2,160 sequential requests (one page at a time — pagination requires the previous page's last txid). Subsequent refreshes only fetch new pages since `lastSeenTxid`, typically 1–2 requests.
 
-### 3. Sweep review screen (Step 4) — never auto-broadcast
+### Step 3 — Progress signal (optional but nice)
 
-Step 4 is split into two sub-stages:
+Surface a coarse "Scanning history… N / ~M txs" toast during the initial rebuild so the user understands why first load takes a minute. Use the existing `sonner` toast. No new UI components.
 
-**4a. Review (default on landing):**
-- Auto-fetch UTXOs + fee rate on mount (read-only, safe to auto-run).
-- Display:
-  - Source: N addresses, total `<X> TXC` confirmed
-  - Destination: full new SegWit address, copy-able
-  - Fee: `<sats> sat` at `<rate> sat/vB`
-  - Net amount the destination will receive: `<X - fee> TXC`
-- Typed confirmation field: user must type the **last 6 characters of the destination address** to enable the broadcast button. This forces them to look at the destination one more time.
-- Buttons: `Broadcast sweep` (disabled until challenge passes) + `Refresh UTXOs/fees`.
-- If `nothingToSweep` → skip 4a entirely, show the "no funds, continue to wallet" notice as today.
+### Step 4 — Cache invalidation
 
-**4b. Broadcasting / result:**
-- Builds + signs + broadcasts on explicit button click only.
-- Shows spinner during broadcast.
-- On success → tx receipt block (txid, amount, fee, explorer link, "Continue to wallet").
-- On failure → error + retry button (loops back to 4a so they can re-confirm + re-broadcast).
+- Bump cache key suffix if we ever change the shape.
+- Reset the cache entry if `tipHeight` from the server has gone backwards (reorg / different node) or if `lastSeenTxid` is no longer present in the latest `/txs/chain` page.
 
-### 4. Migration receipt breadcrumb
+## Files to touch
 
-After a successful broadcast, write `localStorage["txc-migration-receipt"]` with:
-```json
-{
-  "txid": "...",
-  "destination": "...",
-  "amountSats": 123,
-  "feeSats": 250,
-  "sourceCount": 4,
-  "completedAt": 1717..."
-}
-```
-Read-only — used later by the wallet UI (out of scope here) so a returning user can see "you migrated on X, sweep tx is Y" instead of nothing.
-
-### 5. Drop the discard escape hatch post-sweep
-
-- Step 1 keeps "Discard old data" (this is the only way for a user who has zero interest in the old wallet to skip the flow).
-- The slim `LegacyMigrationCard` on the unlock screen (vault-already-exists case) keeps it too.
-- Post-migration the legacy localStorage blob is simply left in place forever. It's already encrypted, the keys are also in the new vault, and there's no functional reason to delete it.
-
-## Files
-
-- `src/components/wallet/MigrationScreen.tsx` — all of the above. Single file change.
-- Tiny helper: a `pickIndices(n, fromLen)` utility inline in the file. No new modules.
+- `src/lib/txc/esplora.ts` — expose status from `get`, add fallback branch in `addressUtxos`.
+- `src/lib/txc/utxo-rebuild.ts` (new) — checkpointed history walker.
+- No call-site changes needed in `Wallet.tsx` / `MigrationScreen.tsx` — they all go through `esplora.addressUtxos()`.
 
 ## Out of scope
 
-- Surfacing the migration receipt in the main wallet UI (separate concern).
-- Pre-flight network check via `esplora.tipHeight()` — nice to have, low value, will skip unless you want it.
-- Word-confirmation quiz at normal first-time wallet creation. This plan only touches the migration flow.
+- Raising the server-side electrs limit (separate ops task, not code).
+- Migrating all addresses to the rebuild path — only kicks in on 400.
+- Caching `/txs/mempool` (it changes constantly; always fresh).
+- Background prefetch on app load — fallback runs lazily on first UTXO need.
+
+## Verification
+
+1. Send screen on the affected address loads UTXOs without the 400 error.
+2. First load shows scan progress, second load is near-instant (uses cache).
+3. Sending from a normal address (<50k history) still uses the fast `/utxo` path — no regression.
+4. After a new incoming tx, refresh picks it up via the incremental walk.
