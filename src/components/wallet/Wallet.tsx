@@ -435,6 +435,7 @@ export function Wallet() {
             onChangePassphrase={changePassphrase}
             onDownloadBackup={downloadBackup}
             onRevealWif={revealWif}
+            onAddCounterpart={addCounterpart}
             onRenameAccount={renameAccount}
           />
         )}
