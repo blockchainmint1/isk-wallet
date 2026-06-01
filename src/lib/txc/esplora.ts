@@ -42,12 +42,23 @@ export interface Tx {
   status: { confirmed: boolean; block_height?: number; block_time?: number };
 }
 
+class EsploraHttpError extends Error {
+  constructor(public readonly path: string, public readonly status: number, public readonly body: string) {
+    super(`Esplora ${path} ${status}`);
+  }
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${TXC_API_BASE}${path}`);
-  if (!res.ok) throw new Error(`Esplora ${path} ${res.status}`);
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new EsploraHttpError(path, res.status, body);
+  }
   const ct = res.headers.get("content-type") || "";
   return (ct.includes("application/json") ? res.json() : res.text()) as Promise<T>;
 }
+
+const TOO_MANY_UTXOS_RE = /too many.*unspent/i;
 
 // Per-session cache: coinbase-ness of a tx never changes.
 const coinbaseCache = new Map<string, boolean>();
