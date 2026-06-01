@@ -1370,12 +1370,14 @@ function AccountPanel({
   ownLabelByAddress,
   allAccounts,
   onReveal,
+  onAddCounterpart,
   onSelectAccount,
 }: {
   account: AccountKey;
   ownLabelByAddress: Map<string, string>;
   allAccounts: AccountKey[];
   onReveal: (address: string) => void;
+  onAddCounterpart: (passphrase: string, sourceAddress: string) => Promise<void>;
   onSelectAccount: (address: string) => void;
 }) {
   const [balance, setBalance] = useState<{ confirmed: number; unconfirmed: number; total: number } | null>(null);
