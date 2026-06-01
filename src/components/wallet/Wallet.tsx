@@ -280,6 +280,38 @@ export function Wallet() {
     return added;
   };
 
+  // Add the SegWit/Legacy counterpart of an existing account to the wallet.
+  // Same private key, opposite script type — stored as a new imported entry.
+  const addCounterpart = async (passphrase: string, sourceAddress: string): Promise<void> => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, passphrase);
+    try {
+      const accs = await deriveAllAccounts(v);
+      const src = accs.find((a) => a.address === sourceAddress);
+      if (!src) throw new Error("Source account not found");
+      const { type: otherType, address: cpAddr } = await counterpartAddress(src);
+      if (session?.accounts.some((a) => a.address === cpAddr)) {
+        throw new Error("Counterpart already in wallet");
+      }
+      const wif = await getAccountWif(src);
+      const otherLabel = otherType === "segwit" ? "SegWit" : "Legacy";
+      const cpAcct = await importWif(wif, `${src.label} (${otherLabel})`, otherType);
+      const updated: VaultPayload = {
+        ...v,
+        imported: [...(v.imported ?? []), { wif, label: cpAcct.label, type: otherType }],
+      };
+      const newBlob = await encryptJson(updated, passphrase);
+      saveVault(newBlob);
+      triggerVaultDownload();
+      toast.success("Encrypted backup downloaded — keep it safe");
+      (updated as { mnemonic?: string }).mnemonic = undefined;
+      setSession((s) => (s ? { ...s, accounts: [...s.accounts, cpAcct] } : s));
+    } finally {
+      (v as { mnemonic?: string }).mnemonic = undefined;
+    }
+  };
+
 
 
   // Re-encrypt the entire vault under a new passphrase.
