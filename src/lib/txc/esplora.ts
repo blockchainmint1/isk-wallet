@@ -74,7 +74,21 @@ export const esplora = {
       minimumFee: 1,
     })),
   addressInfo: (a: string) => get<AddressInfo>(`/address/${a}`),
-  addressUtxos: (a: string) => get<Utxo[]>(`/address/${a}/utxo`),
+  addressUtxos: async (a: string): Promise<Utxo[]> => {
+    try {
+      return await get<Utxo[]>(`/address/${a}/utxo`);
+    } catch (err) {
+      if (
+        err instanceof EsploraHttpError &&
+        err.status === 400 &&
+        TOO_MANY_UTXOS_RE.test(err.body)
+      ) {
+        const { rebuildUtxosFromHistory } = await import("./utxo-rebuild");
+        return rebuildUtxosFromHistory(a);
+      }
+      throw err;
+    }
+  },
   addressTxs: (a: string) => get<Tx[]>(`/address/${a}/txs`),
   tx: (txid: string) => get<Tx>(`/tx/${txid}`),
   txHex: (txid: string) => get<string>(`/tx/${txid}/hex`),
