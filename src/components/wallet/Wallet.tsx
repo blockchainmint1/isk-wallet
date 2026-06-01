@@ -1531,9 +1531,14 @@ function AccountPanel({
                             Switch to {counterpartAccount.label}
                           </Button>
                         ) : (
-                          <span className="self-center text-[10px] text-muted-foreground">
-                            Not in your wallet — derive from sidebar (+{otherTypeLabel === "SegWit" ? "SW" : "L"}) to add.
-                          </span>
+                          <Button
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => setAddCpOpen(true)}
+                            title={`Add the ${otherTypeLabel} counterpart to your wallet so you can spend from it`}
+                          >
+                            Add to wallet
+                          </Button>
                         )}
                       </div>
                     </>
