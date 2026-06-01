@@ -280,6 +280,38 @@ export function Wallet() {
     return added;
   };
 
+  // Add the SegWit/Legacy counterpart of an existing account to the wallet.
+  // Same private key, opposite script type — stored as a new imported entry.
+  const addCounterpart = async (passphrase: string, sourceAddress: string): Promise<void> => {
+    const blob = loadVault();
+    if (!blob) throw new Error("Vault missing");
+    const v = await decryptJson<VaultPayload>(blob, passphrase);
+    try {
+      const accs = await deriveAllAccounts(v);
+      const src = accs.find((a) => a.address === sourceAddress);
+      if (!src) throw new Error("Source account not found");
+      const { type: otherType, address: cpAddr } = await counterpartAddress(src);
+      if (session?.accounts.some((a) => a.address === cpAddr)) {
+        throw new Error("Counterpart already in wallet");
+      }
+      const wif = await getAccountWif(src);
+      const otherLabel = otherType === "segwit" ? "SegWit" : "Legacy";
+      const cpAcct = await importWif(wif, `${src.label} (${otherLabel})`, otherType);
+      const updated: VaultPayload = {
+        ...v,
+        imported: [...(v.imported ?? []), { wif, label: cpAcct.label, type: otherType }],
+      };
+      const newBlob = await encryptJson(updated, passphrase);
+      saveVault(newBlob);
+      triggerVaultDownload();
+      toast.success("Encrypted backup downloaded — keep it safe");
+      (updated as { mnemonic?: string }).mnemonic = undefined;
+      setSession((s) => (s ? { ...s, accounts: [...s.accounts, cpAcct] } : s));
+    } finally {
+      (v as { mnemonic?: string }).mnemonic = undefined;
+    }
+  };
+
 
 
   // Re-encrypt the entire vault under a new passphrase.
@@ -403,6 +435,7 @@ export function Wallet() {
             onChangePassphrase={changePassphrase}
             onDownloadBackup={downloadBackup}
             onRevealWif={revealWif}
+            onAddCounterpart={addCounterpart}
             onRenameAccount={renameAccount}
           />
         )}
@@ -878,6 +911,7 @@ function WalletScreen({
   onChangePassphrase,
   onDownloadBackup,
   onRevealWif,
+  onAddCounterpart,
   onRenameAccount,
 }: {
   session: WalletSession;
@@ -887,6 +921,7 @@ function WalletScreen({
   onChangePassphrase: (current: string, next: string) => Promise<void>;
   onDownloadBackup: () => void;
   onRevealWif: (passphrase: string, address: string) => Promise<string>;
+  onAddCounterpart: (passphrase: string, sourceAddress: string) => Promise<void>;
   onRenameAccount: (address: string, newLabel: string) => void;
 }) {
   const { accounts, hasMnemonic } = session;
@@ -1286,6 +1321,7 @@ function WalletScreen({
             ownLabelByAddress={ownLabelByAddress}
             allAccounts={accounts}
             onReveal={openReveal}
+            onAddCounterpart={onAddCounterpart}
             onSelectAccount={(address) => {
               const idx = visibleAccounts.findIndex((a) => a.address === address);
               if (idx >= 0) setActiveIdx(idx);
@@ -1334,12 +1370,14 @@ function AccountPanel({
   ownLabelByAddress,
   allAccounts,
   onReveal,
+  onAddCounterpart,
   onSelectAccount,
 }: {
   account: AccountKey;
   ownLabelByAddress: Map<string, string>;
   allAccounts: AccountKey[];
   onReveal: (address: string) => void;
+  onAddCounterpart: (passphrase: string, sourceAddress: string) => Promise<void>;
   onSelectAccount: (address: string) => void;
 }) {
   const [balance, setBalance] = useState<{ confirmed: number; unconfirmed: number; total: number } | null>(null);
@@ -1348,6 +1386,9 @@ function AccountPanel({
   const [loading, setLoading] = useState(true);
   const usd = useTxcPrice();
   const [counterpart, setCounterpart] = useState<{ type: AddressType; address: string } | null>(null);
+  const [addCpOpen, setAddCpOpen] = useState(false);
+  const [addCpPass, setAddCpPass] = useState("");
+  const [addCpBusy, setAddCpBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -1493,9 +1534,14 @@ function AccountPanel({
                             Switch to {counterpartAccount.label}
                           </Button>
                         ) : (
-                          <span className="self-center text-[10px] text-muted-foreground">
-                            Not in your wallet — derive from sidebar (+{otherTypeLabel === "SegWit" ? "SW" : "L"}) to add.
-                          </span>
+                          <Button
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => setAddCpOpen(true)}
+                            title={`Add the ${otherTypeLabel} counterpart to your wallet so you can spend from it`}
+                          >
+                            Add to wallet
+                          </Button>
                         )}
                       </div>
                     </>
@@ -1597,6 +1643,72 @@ function AccountPanel({
           <HistoryList address={account.address} txs={txs} ownLabelByAddress={ownLabelByAddress} />
         </TabsContent>
       </Tabs>
+
+      <Dialog open={addCpOpen} onOpenChange={(o) => { setAddCpOpen(o); if (!o) setAddCpPass(""); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add {otherTypeLabel} counterpart</DialogTitle>
+            <DialogDescription>
+              Adds <span className="font-mono text-xs">{counterpart?.address}</span> to your wallet
+              using the same private key as <span className="font-medium">{account.label}</span>.
+              Enter your passphrase to re-encrypt the vault.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="add-cp-pass">Passphrase</Label>
+            <Input
+              id="add-cp-pass"
+              type="password"
+              value={addCpPass}
+              onChange={(e) => setAddCpPass(e.target.value)}
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && addCpPass && !addCpBusy) {
+                  e.preventDefault();
+                  (async () => {
+                    setAddCpBusy(true);
+                    try {
+                      await onAddCounterpart(addCpPass, account.address);
+                      toast.success(`${otherTypeLabel} counterpart added`);
+                      setAddCpOpen(false);
+                      setAddCpPass("");
+                      if (counterpart) onSelectAccount(counterpart.address);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Failed to add counterpart");
+                    } finally {
+                      setAddCpBusy(false);
+                    }
+                  })();
+                }
+              }}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setAddCpOpen(false)} disabled={addCpBusy}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!addCpPass || addCpBusy}
+              onClick={async () => {
+                setAddCpBusy(true);
+                try {
+                  await onAddCounterpart(addCpPass, account.address);
+                  toast.success(`${otherTypeLabel} counterpart added`);
+                  setAddCpOpen(false);
+                  setAddCpPass("");
+                  if (counterpart) onSelectAccount(counterpart.address);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to add counterpart");
+                } finally {
+                  setAddCpBusy(false);
+                }
+              }}
+            >
+              {addCpBusy ? "Adding…" : "Add to wallet"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
