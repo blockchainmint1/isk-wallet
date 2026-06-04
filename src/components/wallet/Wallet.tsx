@@ -636,6 +636,15 @@ function CreateOrImportScreen({
           setBusy(false);
           return;
         }
+        const words = mnemonic.trim().split(/\s+/);
+        const mismatches = confirmIndices.filter(
+          (i) => (confirmInputs[i] ?? "").trim().toLowerCase() !== words[i],
+        );
+        if (mismatches.length > 0) {
+          toast.error("Seed confirmation doesn't match — double-check the highlighted words");
+          setBusy(false);
+          return;
+        }
         payload.mnemonic = mnemonic.trim();
       } else {
         const v = importValue.trim();
