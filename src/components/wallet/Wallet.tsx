@@ -726,53 +726,97 @@ function CreateOrImportScreen({
           </TabsList>
 
           <TabsContent value="create" className="space-y-4 pt-4">
-            <div>
-              <Label>Recovery phrase</Label>
-              <div className="relative">
-                <div className="rounded-md border border-border bg-muted/40 p-4 font-mono text-sm tracking-wide">
-                  {showSeed ? mnemonic || "…" : "•••• •••• •••• •••• •••• •••• •••• •••• •••• •••• •••• ••••"}
+            {!confirmStep ? (
+              <>
+                <div>
+                  <Label>Recovery phrase</Label>
+                  <div className="relative">
+                    <div className="rounded-md border border-border bg-muted/40 p-4 font-mono text-sm tracking-wide">
+                      {showSeed ? mnemonic || "…" : "•••• •••• •••• •••• •••• •••• •••• •••• •••• •••• •••• ••••"}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="absolute right-1 top-1"
+                      onClick={() => setShowSeed((s) => !s)}
+                    >
+                      {showSeed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        await copySensitive(mnemonic, 30_000);
+                        toast.success("Seed copied — clipboard clears in 30s");
+                      }}
+                      disabled={!mnemonic}
+                    >
+                      <Copy className="mr-1 h-3 w-3" /> Copy
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => generateMnemonic(128).then(setMnemonic)}
+                      disabled={!mnemonic}
+                    >
+                      <RefreshCw className="mr-1 h-3 w-3" /> Regenerate
+                    </Button>
+                  </div>
+                </div>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    onChange={(e) => setAcknowledged(e.target.checked)}
+                    className="mt-1"
+                  />
+                  <span>I've written down my recovery phrase in a safe place.</span>
+                </label>
+              </>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <Label>Confirm your recovery phrase</Label>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Enter the requested words from your phrase to confirm you saved it correctly.
+                    Words are case-insensitive.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {confirmIndices.map((idx) => (
+                    <div key={idx}>
+                      <Label htmlFor={`cw-${idx}`} className="text-xs">
+                        Word #{idx + 1}
+                      </Label>
+                      <Input
+                        id={`cw-${idx}`}
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={confirmInputs[idx] ?? ""}
+                        onChange={(e) =>
+                          setConfirmInputs((p) => ({ ...p, [idx]: e.target.value }))
+                        }
+                        className="font-mono"
+                      />
+                    </div>
+                  ))}
                 </div>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="absolute right-1 top-1"
-                  onClick={() => setShowSeed((s) => !s)}
-                >
-                  {showSeed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </Button>
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={async () => {
-                    await copySensitive(mnemonic, 30_000);
-                    toast.success("Seed copied — clipboard clears in 30s");
+                  onClick={() => {
+                    setConfirmStep(false);
+                    setConfirmInputs({});
                   }}
-                  disabled={!mnemonic}
                 >
-                  <Copy className="mr-1 h-3 w-3" /> Copy
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => generateMnemonic(128).then(setMnemonic)}
-                  disabled={!mnemonic}
-                >
-                  <RefreshCw className="mr-1 h-3 w-3" /> Regenerate
+                  ← Back to seed
                 </Button>
               </div>
-            </div>
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={acknowledged}
-                onChange={(e) => setAcknowledged(e.target.checked)}
-                className="mt-1"
-              />
-              <span>I've written down my recovery phrase in a safe place.</span>
-            </label>
+            )}
           </TabsContent>
+
 
           <TabsContent value="import" className="space-y-4 pt-4">
             <div>
