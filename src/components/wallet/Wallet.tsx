@@ -863,7 +863,7 @@ function CreateOrImportScreen({
               placeholder="Passphrase used when this backup was created"
             />
           </div>
-        ) : (
+        ) : mode === "import" || (mode === "create" && confirmStep) ? (
           <div className="grid grid-cols-2 gap-3 border-t border-border pt-4">
             <div>
               <Label htmlFor="p1">Passphrase (min 12 chars)</Label>
@@ -874,12 +874,34 @@ function CreateOrImportScreen({
               <Input id="p2" type="password" value={pass2} onChange={(e) => setPass2(e.target.value)} />
             </div>
           </div>
+        ) : null}
+
+        {mode === "create" && !confirmStep ? (
+          <Button
+            className="w-full"
+            onClick={() => {
+              if (!acknowledged) {
+                toast.error("Confirm you've backed up the seed first");
+                return;
+              }
+              if (confirmIndices.length === 0) {
+                toast.error("Seed not ready yet");
+                return;
+              }
+              setConfirmInputs({});
+              setConfirmStep(true);
+            }}
+            disabled={!mnemonic}
+          >
+            Continue
+          </Button>
+        ) : (
+          <Button className="w-full" onClick={save} disabled={busy || (mode === "restore" && !restoreBlob)}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {mode === "create" ? "Create wallet" : mode === "import" ? "Import wallet" : "Restore wallet"}
+          </Button>
         )}
 
-        <Button className="w-full" onClick={save} disabled={busy || (mode === "restore" && !restoreBlob)}>
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          {mode === "create" ? "Create wallet" : mode === "import" ? "Import wallet" : "Restore wallet"}
-        </Button>
 
       </CardContent>
     </Card>
