@@ -570,6 +570,25 @@ function CreateOrImportScreen({
   const [acknowledged, setAcknowledged] = useState(false);
   const [restoreBlob, setRestoreBlob] = useState<EncryptedBlob | null>(null);
   const [restoreFileName, setRestoreFileName] = useState<string>("");
+  // Seed-confirmation step for newly-created wallets.
+  const [confirmStep, setConfirmStep] = useState(false);
+  const [confirmIndices, setConfirmIndices] = useState<number[]>([]);
+  const [confirmInputs, setConfirmInputs] = useState<Record<number, string>>({});
+
+  // Reset confirmation when seed regenerates or mode changes.
+  useEffect(() => {
+    setConfirmStep(false);
+    setConfirmInputs({});
+    // Pick 3 random distinct word positions to verify.
+    const words = mnemonic.trim().split(/\s+/).filter(Boolean);
+    if (words.length >= 6) {
+      const picks = new Set<number>();
+      while (picks.size < 3) picks.add(Math.floor(Math.random() * words.length));
+      setConfirmIndices([...picks].sort((a, b) => a - b));
+    } else {
+      setConfirmIndices([]);
+    }
+  }, [mnemonic, mode]);
 
   useEffect(() => {
     if (mode === "create" && !mnemonic) {
@@ -614,6 +633,15 @@ function CreateOrImportScreen({
       if (mode === "create") {
         if (!acknowledged) {
           toast.error("Confirm you've backed up the seed first");
+          setBusy(false);
+          return;
+        }
+        const words = mnemonic.trim().split(/\s+/);
+        const mismatches = confirmIndices.filter(
+          (i) => (confirmInputs[i] ?? "").trim().toLowerCase() !== words[i],
+        );
+        if (mismatches.length > 0) {
+          toast.error("Seed confirmation doesn't match — double-check the highlighted words");
           setBusy(false);
           return;
         }
@@ -698,53 +726,97 @@ function CreateOrImportScreen({
           </TabsList>
 
           <TabsContent value="create" className="space-y-4 pt-4">
-            <div>
-              <Label>Recovery phrase</Label>
-              <div className="relative">
-                <div className="rounded-md border border-border bg-muted/40 p-4 font-mono text-sm tracking-wide">
-                  {showSeed ? mnemonic || "…" : "•••• •••• •••• •••• •••• •••• •••• •••• •••• •••• •••• ••••"}
+            {!confirmStep ? (
+              <>
+                <div>
+                  <Label>Recovery phrase</Label>
+                  <div className="relative">
+                    <div className="rounded-md border border-border bg-muted/40 p-4 font-mono text-sm tracking-wide">
+                      {showSeed ? mnemonic || "…" : "•••• •••• •••• •••• •••• •••• •••• •••• •••• •••• •••• ••••"}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="absolute right-1 top-1"
+                      onClick={() => setShowSeed((s) => !s)}
+                    >
+                      {showSeed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        await copySensitive(mnemonic, 30_000);
+                        toast.success("Seed copied — clipboard clears in 30s");
+                      }}
+                      disabled={!mnemonic}
+                    >
+                      <Copy className="mr-1 h-3 w-3" /> Copy
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => generateMnemonic(128).then(setMnemonic)}
+                      disabled={!mnemonic}
+                    >
+                      <RefreshCw className="mr-1 h-3 w-3" /> Regenerate
+                    </Button>
+                  </div>
+                </div>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    onChange={(e) => setAcknowledged(e.target.checked)}
+                    className="mt-1"
+                  />
+                  <span>I've written down my recovery phrase in a safe place.</span>
+                </label>
+              </>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <Label>Confirm your recovery phrase</Label>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Enter the requested words from your phrase to confirm you saved it correctly.
+                    Words are case-insensitive.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {confirmIndices.map((idx) => (
+                    <div key={idx}>
+                      <Label htmlFor={`cw-${idx}`} className="text-xs">
+                        Word #{idx + 1}
+                      </Label>
+                      <Input
+                        id={`cw-${idx}`}
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={confirmInputs[idx] ?? ""}
+                        onChange={(e) =>
+                          setConfirmInputs((p) => ({ ...p, [idx]: e.target.value }))
+                        }
+                        className="font-mono"
+                      />
+                    </div>
+                  ))}
                 </div>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="absolute right-1 top-1"
-                  onClick={() => setShowSeed((s) => !s)}
-                >
-                  {showSeed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </Button>
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={async () => {
-                    await copySensitive(mnemonic, 30_000);
-                    toast.success("Seed copied — clipboard clears in 30s");
+                  onClick={() => {
+                    setConfirmStep(false);
+                    setConfirmInputs({});
                   }}
-                  disabled={!mnemonic}
                 >
-                  <Copy className="mr-1 h-3 w-3" /> Copy
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => generateMnemonic(128).then(setMnemonic)}
-                  disabled={!mnemonic}
-                >
-                  <RefreshCw className="mr-1 h-3 w-3" /> Regenerate
+                  ← Back to seed
                 </Button>
               </div>
-            </div>
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={acknowledged}
-                onChange={(e) => setAcknowledged(e.target.checked)}
-                className="mt-1"
-              />
-              <span>I've written down my recovery phrase in a safe place.</span>
-            </label>
+            )}
           </TabsContent>
+
 
           <TabsContent value="import" className="space-y-4 pt-4">
             <div>
@@ -791,7 +863,7 @@ function CreateOrImportScreen({
               placeholder="Passphrase used when this backup was created"
             />
           </div>
-        ) : (
+        ) : mode === "import" || (mode === "create" && confirmStep) ? (
           <div className="grid grid-cols-2 gap-3 border-t border-border pt-4">
             <div>
               <Label htmlFor="p1">Passphrase (min 12 chars)</Label>
@@ -802,12 +874,34 @@ function CreateOrImportScreen({
               <Input id="p2" type="password" value={pass2} onChange={(e) => setPass2(e.target.value)} />
             </div>
           </div>
+        ) : null}
+
+        {mode === "create" && !confirmStep ? (
+          <Button
+            className="w-full"
+            onClick={() => {
+              if (!acknowledged) {
+                toast.error("Confirm you've backed up the seed first");
+                return;
+              }
+              if (confirmIndices.length === 0) {
+                toast.error("Seed not ready yet");
+                return;
+              }
+              setConfirmInputs({});
+              setConfirmStep(true);
+            }}
+            disabled={!mnemonic}
+          >
+            Continue
+          </Button>
+        ) : (
+          <Button className="w-full" onClick={save} disabled={busy || (mode === "restore" && !restoreBlob)}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {mode === "create" ? "Create wallet" : mode === "import" ? "Import wallet" : "Restore wallet"}
+          </Button>
         )}
 
-        <Button className="w-full" onClick={save} disabled={busy || (mode === "restore" && !restoreBlob)}>
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          {mode === "create" ? "Create wallet" : mode === "import" ? "Import wallet" : "Restore wallet"}
-        </Button>
 
       </CardContent>
     </Card>
