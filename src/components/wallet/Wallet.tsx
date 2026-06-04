@@ -570,6 +570,25 @@ function CreateOrImportScreen({
   const [acknowledged, setAcknowledged] = useState(false);
   const [restoreBlob, setRestoreBlob] = useState<EncryptedBlob | null>(null);
   const [restoreFileName, setRestoreFileName] = useState<string>("");
+  // Seed-confirmation step for newly-created wallets.
+  const [confirmStep, setConfirmStep] = useState(false);
+  const [confirmIndices, setConfirmIndices] = useState<number[]>([]);
+  const [confirmInputs, setConfirmInputs] = useState<Record<number, string>>({});
+
+  // Reset confirmation when seed regenerates or mode changes.
+  useEffect(() => {
+    setConfirmStep(false);
+    setConfirmInputs({});
+    // Pick 3 random distinct word positions to verify.
+    const words = mnemonic.trim().split(/\s+/).filter(Boolean);
+    if (words.length >= 6) {
+      const picks = new Set<number>();
+      while (picks.size < 3) picks.add(Math.floor(Math.random() * words.length));
+      setConfirmIndices([...picks].sort((a, b) => a - b));
+    } else {
+      setConfirmIndices([]);
+    }
+  }, [mnemonic, mode]);
 
   useEffect(() => {
     if (mode === "create" && !mnemonic) {
