@@ -1680,34 +1680,60 @@ function AccountPanel({
             </p>
           )}
         </CardHeader>
-        {info && (
-          <CardContent className="pt-0">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <StatTile
-                icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
-                label="Received tx"
-                value={info.chain_stats.funded_txo_count.toLocaleString()}
-              />
-              <StatTile
-                icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
-                label="Sent tx"
-                value={info.chain_stats.spent_txo_count.toLocaleString()}
-              />
-              <StatTile
-                icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
-                label="Total received"
-                value={`${satsToTxcShort(info.chain_stats.funded_txo_sum)} ISK`}
-                sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.funded_txo_sum, usd) ?? 0) : undefined}
-              />
-              <StatTile
-                icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
-                label="Total sent"
-                value={`${satsToTxcShort(info.chain_stats.spent_txo_sum)} ISK`}
-                sub={usd != null ? formatUsd(satsToUsd(info.chain_stats.spent_txo_sum, usd) ?? 0) : undefined}
-              />
-            </div>
-          </CardContent>
-        )}
+        {info && (() => {
+          const addr = account.address;
+          let receivedSum = 0;
+          let sentSum = 0;
+          let receivedCount = 0;
+          let sentCount = 0;
+          for (const tx of txs ?? []) {
+            let inFromMe = 0;
+            for (const v of tx.vin) {
+              if (v.prevout?.scriptpubkey_address === addr) inFromMe += v.prevout.value;
+            }
+            let outToMe = 0;
+            for (const v of tx.vout) {
+              if (v.scriptpubkey_address === addr) outToMe += v.value;
+            }
+            const delta = outToMe - inFromMe;
+            if (delta >= 0) {
+              receivedSum += delta;
+              receivedCount += 1;
+            } else {
+              sentSum += -delta;
+              sentCount += 1;
+            }
+          }
+          return (
+            <CardContent className="pt-0">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <StatTile
+                  icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
+                  label="Received tx"
+                  value={receivedCount.toLocaleString()}
+                />
+                <StatTile
+                  icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
+                  label="Sent tx"
+                  value={sentCount.toLocaleString()}
+                />
+                <StatTile
+                  icon={<ArrowDownLeft className="h-3 w-3 text-emerald-500" />}
+                  label="Total received"
+                  value={`${satsToTxcShort(receivedSum)} ISK`}
+                  sub={usd != null ? formatUsd(satsToUsd(receivedSum, usd) ?? 0) : undefined}
+                />
+                <StatTile
+                  icon={<ArrowUpRight className="h-3 w-3 text-rose-500" />}
+                  label="Total sent"
+                  value={`${satsToTxcShort(sentSum)} ISK`}
+                  sub={usd != null ? formatUsd(satsToUsd(sentSum, usd) ?? 0) : undefined}
+                />
+              </div>
+            </CardContent>
+          );
+        })()}
+
       </Card>
 
 
