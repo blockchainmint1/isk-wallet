@@ -316,7 +316,7 @@ export function Wallet() {
 
   // Re-encrypt the entire vault under a new passphrase.
   const changePassphrase = async (current: string, next: string): Promise<void> => {
-    if (next.length < 12) throw new Error("New passphrase must be at least 12 characters");
+    if (next.length < 12) throw new Error("New password must be at least 12 characters");
     const blob = loadVault();
     if (!blob) throw new Error("Vault missing");
     const v = await decryptJson<VaultPayload>(blob, current);
