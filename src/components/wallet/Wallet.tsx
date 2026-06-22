@@ -1066,6 +1066,37 @@ function WalletScreen({
     return m;
   }, [accounts]);
 
+  // Group accounts by seedKey for HD aggregate views (only seeds with 2+ addresses).
+  const hdGroups = useMemo<HdGroup[]>(() => {
+    const byKey = new Map<string, AccountKey[]>();
+    for (const a of accounts) {
+      if (!a.seedKey || a.seedKey.startsWith("wif:")) continue;
+      const list = byKey.get(a.seedKey) ?? [];
+      list.push(a);
+      byKey.set(a.seedKey, list);
+    }
+    const groups: HdGroup[] = [];
+    for (const [seedKey, addrs] of byKey) {
+      if (addrs.length < 2) continue;
+      const label = seedKey === "primary"
+        ? "HD Wallet"
+        : `HD Wallet (${seedKey.replace("extra:", "seed ")})`;
+      groups.push({ seedKey, label, addresses: addrs });
+    }
+    return groups;
+  }, [accounts]);
+
+  const [activeAggregate, setActiveAggregate] = useState<string | null>(null);
+  const activeGroup = useMemo(
+    () => hdGroups.find((g) => g.seedKey === activeAggregate) ?? null,
+    [hdGroups, activeAggregate],
+  );
+  useEffect(() => {
+    // If the active aggregate disappears (e.g. after lock/unlock), clear it.
+    if (activeAggregate && !activeGroup) setActiveAggregate(null);
+  }, [activeAggregate, activeGroup]);
+
+
   const [archived, setArchivedState] = useState<Set<string>>(() => loadArchived());
   const [showArchived, setShowArchived] = useState(false);
   const [order, setOrder] = useState<string[]>(() => loadOrder());
