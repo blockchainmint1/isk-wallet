@@ -89,6 +89,8 @@ export const esplora = {
       throw err;
     }
   },
+  // Alias used by HD panel; resolves into the same UTXO list (with fallback handled above).
+  addressUtxosResolved(a: string): Promise<Utxo[]> { return this.addressUtxos(a); },
   addressTxs: (a: string) => get<Tx[]>(`/address/${a}/txs`),
   tx: (txid: string) => get<Tx>(`/tx/${txid}`),
   txHex: (txid: string) => get<string>(`/tx/${txid}/hex`),

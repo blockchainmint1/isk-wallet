@@ -85,6 +85,13 @@ export interface AccountKey {
   publicKey: Uint8Array;
   // Returns a signer for PSBT signing. Returns the private key bytes + pub.
   getSigner: () => Promise<Signer>;
+  /**
+   * Identifies which seed this address came from so the UI can group every
+   * derived address from the same mnemonic into one "HD wallet" view.
+   * "primary" = the vault's main mnemonic, "extra:N" = the Nth extra seed,
+   * "wif:N" = the Nth imported WIF (one-of-one group). Undefined = standalone.
+   */
+  seedKey?: string;
 }
 
 export interface Signer {
@@ -245,10 +252,42 @@ export async function importWif(
   };
 }
 
+/**
+ * Derive a single HD address at an arbitrary BIP44/BIP84 path component:
+ *   m/44'/coin'/0'/{branch}/{index}    (legacy)
+ *   m/84'/coin'/0'/{branch}/{index}    (segwit)
+ * Branch 0 = external (receive), 1 = internal (change).
+ */
+export async function deriveHdAddressAt(
+  mnemonic: string,
+  type: AddressType,
+  branch: 0 | 1,
+  index: number,
+): Promise<string> {
+  const { bitcoin, BIP32 } = await getLibs();
+  const seed = mnemonicToSeed(mnemonic);
+  const root = BIP32.fromSeed(seed, TXC_NETWORK);
+  const accountBase = (type === "segwit" ? TXC_BIP84_BASE : TXC_DERIVATION_BASE).replace(/\/0$/, "");
+  const child = root.derivePath(`${accountBase}/${branch}/${index}`);
+  return addressFor(bitcoin, child.publicKey, type);
+}
+
+/**
+ * Normalize an ISK address. Bech32 (P2WPKH) addresses are case-insensitive
+ * per BIP173 but must be all-lower or all-upper — mixed case fails decode.
+ * Users frequently paste "ISK1q…"; lowercase the whole string when the HRP
+ * matches. Legacy K-addresses (base58) are case-sensitive and untouched.
+ */
+export function normalizeTxcAddress(addr: string): string {
+  const trimmed = addr.trim();
+  if (/^isk1/i.test(trimmed)) return trimmed.toLowerCase();
+  return trimmed;
+}
+
 export async function validateTxcAddress(addr: string): Promise<boolean> {
   const { bitcoin } = await getLibs();
   try {
-    bitcoin.address.toOutputScript(addr.trim(), TXC_NETWORK);
+    bitcoin.address.toOutputScript(normalizeTxcAddress(addr), TXC_NETWORK);
     return true;
   } catch {
     return false;
@@ -475,6 +514,87 @@ export async function buildAndSignSweep(args: {
   const tx = psbt.extractTransaction();
   return { hex: tx.toHex(), feeSats: fee, totalIn, sendAmount };
 }
+
+
+/**
+ * Build, sign, and return a transaction that spends UTXOs from MANY accounts
+ * (potentially mixed legacy + segwit) to one or more recipient outputs, with
+ * change routed back to a single change address. Each input is signed with
+ * the key belonging to the account that owns the UTXO. Used by the HD
+ * aggregated-view "send" flow so the user can spend the pooled balance of
+ * every derived address in one click.
+ */
+export async function buildAndSignPooled(args: {
+  inputs: { account: AccountKey; utxos: { txid: string; vout: number; value: number }[] }[];
+  outputs: { address: string; amountSats: number }[];
+  changeAddress: string;
+  feeRate: number;
+}): Promise<{ hex: string; feeSats: number; totalIn: number }> {
+  const { bitcoin } = await getLibs();
+  const { inputs, outputs, changeAddress, feeRate } = args;
+  if (outputs.length === 0) throw new Error("No outputs");
+  const flat = inputs.flatMap((g) => g.utxos.map((u) => ({ ...u, account: g.account })));
+  if (flat.length === 0) throw new Error("No UTXOs");
+
+  const { esplora } = await import("./esplora");
+  const legacyIdx = flat
+    .map((f, i) => (f.account.type === "legacy" ? i : -1))
+    .filter((i) => i >= 0);
+  const legacyHexes = await Promise.all(legacyIdx.map((i) => esplora.txHex(flat[i].txid)));
+  const hexByIdx = new Map<number, string>();
+  legacyIdx.forEach((i, k) => hexByIdx.set(i, legacyHexes[k]));
+
+  const psbt = new bitcoin.Psbt({ network: TXC_NETWORK });
+  flat.forEach((u, i) => {
+    if (u.account.type === "segwit") {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        witnessUtxo: {
+          script: scriptFor(bitcoin, u.account.publicKey, "segwit"),
+          value: BigInt(u.value),
+        },
+      });
+    } else {
+      psbt.addInput({
+        hash: u.txid,
+        index: u.vout,
+        nonWitnessUtxo: hexToBytes(hexByIdx.get(i)!),
+      });
+    }
+  });
+
+  const inputCost = flat.reduce((s, u) => s + inputVBytes(u.account.type), 0);
+  const numOutputs = outputs.length + 1; // assume change
+  const estVBytes = 11 + inputCost + 34 * numOutputs;
+  const fee = Math.max(estVBytes * feeRate, 250);
+
+  const sendTotal = outputs.reduce((s, o) => s + o.amountSats, 0);
+  const totalIn = flat.reduce((s, u) => s + u.value, 0);
+  const change = totalIn - sendTotal - fee;
+  if (change < 0) throw new Error("Insufficient funds for amount + fee");
+
+  for (const o of outputs) {
+    psbt.addOutput({ address: o.address, value: BigInt(o.amountSats) });
+  }
+  if (change >= 10_000) {
+    psbt.addOutput({ address: changeAddress, value: BigInt(change) });
+  }
+
+  for (let i = 0; i < flat.length; i++) {
+    const signer = await flat[i].account.getSigner();
+    const ecSigner = {
+      publicKey: signer.publicKey,
+      sign: (hash: Uint8Array) => signer.sign(new Uint8Array(hash)),
+    };
+    psbt.signInput(i, ecSigner as never);
+  }
+  psbt.finalizeAllInputs();
+  const tx = psbt.extractTransaction();
+  return { hex: tx.toHex(), feeSats: fee, totalIn };
+}
+
+
 
 
 /* ───── BIP137-style sign/verify message (Bitcoin/Litecoin compatible) ───── */

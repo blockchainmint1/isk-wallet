@@ -65,6 +65,7 @@ import { ContactsDialog } from "@/components/wallet/ContactsDialog";
 import { SettingsDialog } from "@/components/wallet/SettingsDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { parseSendCommand } from "@/lib/txc/send-command";
+import { HdGroupPanel, type HdGroup } from "@/components/wallet/HdGroupPanel";
 
 
 type Stage = "boot" | "migrate" | "unlock" | "create" | "import" | "restore" | "wallet" | "storage-error";
@@ -80,28 +81,36 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
   const list: AccountKey[] = [];
   if (vault.mnemonic) {
     for (let i = 0; i < Math.max(1, vault.derivedCount); i++) {
-      list.push(await deriveAccount(vault.mnemonic, i, "legacy"));
+      const a = await deriveAccount(vault.mnemonic, i, "legacy");
+      list.push({ ...a, seedKey: "primary" });
     }
     for (let i = 0; i < (vault.segwitDerivedCount ?? 0); i++) {
-      list.push(await deriveAccount(vault.mnemonic, i, "segwit"));
+      const a = await deriveAccount(vault.mnemonic, i, "segwit");
+      list.push({ ...a, seedKey: "primary" });
     }
   }
+  let extraIdx = 0;
   for (const s of vault.extraSeeds ?? []) {
+    const seedKey = `extra:${extraIdx}`;
     for (let i = 0; i < Math.max(1, s.derivedCount); i++) {
       const acct = await deriveAccount(s.mnemonic, i, "legacy");
-      list.push({ ...acct, label: s.label ? `${s.label} #${i + 1}` : acct.label });
+      list.push({ ...acct, label: s.label ? `${s.label} #${i + 1}` : acct.label, seedKey });
     }
     for (let i = 0; i < (s.segwitDerivedCount ?? 0); i++) {
       const acct = await deriveAccount(s.mnemonic, i, "segwit");
-      list.push({ ...acct, label: s.label ? `${s.label} sw#${i + 1}` : acct.label });
+      list.push({ ...acct, label: s.label ? `${s.label} sw#${i + 1}` : acct.label, seedKey });
     }
+    extraIdx++;
   }
+  let wifIdx = 0;
   for (const imp of vault.imported ?? []) {
     try {
-      list.push(await importWif(imp.wif, imp.label, imp.type ?? "legacy"));
+      const a = await importWif(imp.wif, imp.label, imp.type ?? "legacy");
+      list.push({ ...a, seedKey: `wif:${wifIdx}` });
     } catch (e) {
       devError(`Failed to import ${imp.label}:`, e);
     }
+    wifIdx++;
   }
   const labels = loadLabels();
   for (const a of list) {
@@ -1053,6 +1062,37 @@ function WalletScreen({
     return m;
   }, [accounts]);
 
+  // Group accounts by seedKey for HD aggregate views (only seeds with 2+ addresses).
+  const hdGroups = useMemo<HdGroup[]>(() => {
+    const byKey = new Map<string, AccountKey[]>();
+    for (const a of accounts) {
+      if (!a.seedKey || a.seedKey.startsWith("wif:")) continue;
+      const list = byKey.get(a.seedKey) ?? [];
+      list.push(a);
+      byKey.set(a.seedKey, list);
+    }
+    const groups: HdGroup[] = [];
+    for (const [seedKey, addrs] of byKey) {
+      if (addrs.length < 2) continue;
+      const label = seedKey === "primary"
+        ? "HD Wallet"
+        : `HD Wallet (${seedKey.replace("extra:", "seed ")})`;
+      groups.push({ seedKey, label, addresses: addrs });
+    }
+    return groups;
+  }, [accounts]);
+
+  const [activeAggregate, setActiveAggregate] = useState<string | null>(null);
+  const activeGroup = useMemo(
+    () => hdGroups.find((g) => g.seedKey === activeAggregate) ?? null,
+    [hdGroups, activeAggregate],
+  );
+  useEffect(() => {
+    // If the active aggregate disappears (e.g. after lock/unlock), clear it.
+    if (activeAggregate && !activeGroup) setActiveAggregate(null);
+  }, [activeAggregate, activeGroup]);
+
+
   const [archived, setArchivedState] = useState<Set<string>>(() => loadArchived());
   const [showArchived, setShowArchived] = useState(false);
   const [order, setOrder] = useState<string[]>(() => loadOrder());
@@ -1141,6 +1181,33 @@ function WalletScreen({
 
   const accountList = (
     <div className="space-y-1">
+      {hdGroups.length > 0 && (
+        <div className="mb-2 space-y-1">
+          {hdGroups.map((g) => {
+            const isActive = activeAggregate === g.seedKey;
+            return (
+              <button
+                key={`hd:${g.seedKey}`}
+                type="button"
+                onClick={() => setActiveAggregate(g.seedKey)}
+                className={`flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-xs transition ${
+                  isActive
+                    ? "border-primary bg-primary/5"
+                    : "border-border hover:border-foreground/30"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="font-medium truncate">{g.label}</div>
+                  <div className="text-[10px] text-muted-foreground">
+                    {g.addresses.length} addresses · pooled view
+                  </div>
+                </div>
+                <Badge variant="secondary" className="text-[10px]">HD</Badge>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {visibleAccounts.map((a, i) => {
         const isArchived = archived.has(a.address);
         const isDragOver = dragOverAddr === a.address && dragAddr && dragAddr !== a.address;
@@ -1187,7 +1254,7 @@ function WalletScreen({
             </span>
             <button
               type="button"
-              onClick={() => { setActiveIdx(i); setMobileListOpen(false); }}
+              onClick={() => { setActiveIdx(i); setActiveAggregate(null); setMobileListOpen(false); }}
               className="w-full pl-5 pr-9 py-2 text-left"
             >
               <div className="flex items-center justify-between text-xs gap-2">
@@ -1409,7 +1476,20 @@ function WalletScreen({
       <aside className="hidden md:block">{sidebarControls}</aside>
 
       <section className="min-w-0">
-        {active ? (
+        {activeGroup ? (
+          <HdGroupPanel
+            key={`hd:${activeGroup.seedKey}`}
+            group={activeGroup}
+            ownLabelByAddress={ownLabelByAddress}
+            onSelectAddress={(address) => {
+              const idx = visibleAccounts.findIndex((a) => a.address === address);
+              if (idx >= 0) {
+                setActiveIdx(idx);
+                setActiveAggregate(null);
+              }
+            }}
+          />
+        ) : active ? (
           <AccountPanel
             key={active.address}
             account={active}
