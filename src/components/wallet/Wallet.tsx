@@ -89,10 +89,6 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
       list.push({ ...a, seedKey: "primary" });
     }
   }
-  (vault.extraSeeds ?? []).forEach((s, sIdx) => {
-    // Hoisted into a synchronous IIFE later; for-of since we need await:
-    void s; void sIdx;
-  });
   let extraIdx = 0;
   for (const s of vault.extraSeeds ?? []) {
     const seedKey = `extra:${extraIdx}`;
