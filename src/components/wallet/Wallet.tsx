@@ -1941,7 +1941,7 @@ function SendPanel({
 
   const buildOutputs = async (): Promise<{ address: string; amountSats: number }[]> => {
     if (mode === "command") {
-      return parseCommand(command);
+      return parseSendCommand(command);
     }
     const out: { address: string; amountSats: number }[] = [];
     for (const r of recipients) {
