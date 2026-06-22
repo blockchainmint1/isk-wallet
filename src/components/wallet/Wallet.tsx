@@ -1258,7 +1258,7 @@ function WalletScreen({
             </span>
             <button
               type="button"
-              onClick={() => { setActiveIdx(i); setMobileListOpen(false); }}
+              onClick={() => { setActiveIdx(i); setActiveAggregate(null); setMobileListOpen(false); }}
               className="w-full pl-5 pr-9 py-2 text-left"
             >
               <div className="flex items-center justify-between text-xs gap-2">
