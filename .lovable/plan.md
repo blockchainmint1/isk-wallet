@@ -1,61 +1,76 @@
-## Problem
+## Goal
 
-`mempool.iskandercoin.com`'s electrs caps `/address/:addr/utxo` at 50k total history. The user's SegWit address has 54k+ funded outputs, so the endpoint returns `400 "Too many unspent transaction outputs (>50000)"`. Balance still loads (the aggregated `/address/:addr` endpoint works), but Send / refresh / counterpart-sweep all break because they call `esplora.addressUtxos()`.
+Bring the TXC Web Wallet improvements into this ISK wallet. Both projects are siblings (same TanStack/bitcoinjs stack, same Omni layer, identical dependencies) — only chain branding and a few magic numbers differ, so most code ports cleanly. The TXC `Wallet.tsx` is ~440 lines bigger; the new code lives mostly in well-isolated new files plus three targeted Wallet.tsx insertions.
 
-Only ~1,141 actual UTXOs exist on this address — the limit is triggered by total history, not unspent count.
+I'll do this in three phases so you can test each before the next.
 
-## Approach
+## Phase 1 — Multi-recipient send (smallest, lowest risk)
 
-Add a transparent fallback inside `esplora.addressUtxos()`: when the server returns 400, reconstruct the UTXO set by walking the address's tx history client-side, and cache the result so subsequent loads are fast.
+Today the Send sheet sends to exactly one address. The TXC version turns that into a list of recipient rows ("Add recipient" / "Remove") plus a "Command" mode that parses a text block. Single-recipient sending is unchanged for users who don't add a row.
 
-### Step 1 — Detect & branch in `src/lib/txc/esplora.ts`
+- Add `src/lib/txc/send-command.ts` (parser for the textbox mode).
+- Edit `src/components/wallet/Wallet.tsx` Send sheet only:
+  - state `recipients: { address, amount }[]` instead of single fields,
+  - tab between **Wizard** / **Command**,
+  - per-row Max button that subtracts other rows + estimated fee,
+  - build outputs array; existing `buildAndSign` already accepts multiple outputs.
+- No vault / storage changes. No new deps.
 
-- Refactor the inline `get()` helper so `addressUtxos` can inspect the response status and body. On HTTP 400 with body matching `/too many.*unspent/i`, fall through to the rebuild path instead of throwing.
-- All other errors keep throwing as today.
+## Phase 2 — HD Wallet view + auto-rotating receive
 
-### Step 2 — Client-side UTXO reconstruction
+New "HD Wallet" card per seed at the top of the account list. Shows combined balance across every address that seed has ever touched (BIP44 gap-limit walk, 20-empty stop), merged tx history (dedup by txid), rotating Receive address (`/0/i` next-unused), Send that pools UTXOs from the whole seed and sends change to next-unused `/1/i`. Existing per-index account rows stay.
 
-New helper `rebuildUtxosFromHistory(address)` in a new file `src/lib/txc/utxo-rebuild.ts`:
+- New `src/lib/txc/hd.ts` — discovery + aggregation.
+- Extend `src/lib/txc/wallet.ts` — add `deriveHdAddressAt(seed, type, branch, index)` and `buildAndSignFromHd(...)` (pooled UTXOs, multi-key signing, change to internal branch).
+- Extend `src/lib/txc/storage.ts` — `SeedEntry.hd: { legacy: {external, internal, issuedExternal}, segwit: {…} }` cache.
+- New `src/components/wallet/HdGroupPanel.tsx` — the card + its own Receive/Send sheets.
+- `src/components/wallet/Wallet.tsx` — render one `HdGroupPanel` per seed above the existing rows.
 
-1. Load checkpoint from localStorage key `txc-utxo-cache-v1:<address>`:
-   ```ts
-   { tipHeight: number; lastSeenTxid: string | null; utxos: Utxo[] }
-   ```
-2. Page through confirmed history via `/address/:addr/txs/chain[/:last_seen_txid]` (25 txs/page, newest first), stopping when we hit `lastSeenTxid` or run out of pages.
-3. Also fetch `/address/:addr/txs/mempool` for unconfirmed state (always re-fetched fresh; never cached).
-4. For each tx (newest → oldest):
-   - For every `vout` paying this address → add `{txid, vout, value, status}` to the working set.
-   - For every `vin.prevout` spent from this address → remove the matching outpoint.
-5. Save updated `{tipHeight, lastSeenTxid: newestConfirmedTxid, utxos: confirmedOnly}` back to localStorage.
-6. Return `[...confirmedUtxos, ...mempoolDerivedUtxos]` in the same shape `esplora.addressUtxos()` returns today.
+Tradeoffs called out by the TXC plan, carried over unchanged:
+- 20-address gap limit, no UI knob.
+- Rotating address has a "Pin current" toggle per HD wallet for users who hate rotation.
+- Imported single WIFs can't join an HD wallet — they stay as standalone rows.
+- For coinbase / mining payouts, rotation doesn't retroactively change the address your miner is paying.
 
-Cold-cache cost for this address: ~2,160 sequential requests (one page at a time — pagination requires the previous page's last txid). Subsequent refreshes only fetch new pages since `lastSeenTxid`, typically 1–2 requests.
+## Phase 3 — Tokens UI (Omni)
 
-### Step 3 — Progress signal (optional but nice)
+ISK already has the Omni payload code (`src/lib/txc/omni.ts`) and the Omni RPC client (`src/lib/omni.functions.ts`), so this is mostly UI. **Worth confirming before I build it**: do you actively use Omni tokens on ISK? If not, I'd skip Phase 3 and leave it for later.
 
-Surface a coarse "Scanning history… N / ~M txs" toast during the initial rebuild so the user understands why first load takes a minute. Use the existing `sonner` toast. No new UI components.
+If yes:
+- New `src/lib/txc/tokens.ts` (visibility + property metadata cache) and `src/lib/txc/token-send.ts` (token send builder using `buildAndSignWithOutputs`).
+- New `src/components/wallet/tokens/` (4 files: TokenList, TokenPicker, TokenDetailSheet, TokenAllowlistPanel).
+- Send sheet gets a token picker; sending a token forces single-recipient mode.
+- `BUILTIN_ALLOWLIST` starts empty (TXC's was also empty); you tell me ISK property IDs to seed it with, or leave empty and let users add their own.
 
-### Step 4 — Cache invalidation
+## Branding / chain-rename pass (applies to every file copied)
 
-- Bump cache key suffix if we ever change the shape.
-- Reset the cache entry if `tipHeight` from the server has gone backwards (reorg / different node) or if `lastSeenTxid` is no longer present in the latest `/txs/chain` page.
+The TXC project hard-codes "TEXITcoin", "texitcoin", "txc", and `mempool.texitcoin.org` in UI strings, the QR / payment-URI parser, and the recovery text file. While porting each file I'll rewrite those for ISK:
 
-## Files to touch
+- "TEXITcoin Wallet" → "Iskander Wallet"
+- "TEXITcoin" / "texitcoin" → "Iskander" / "iskandercoin"
+- BIP21 schemes accepted: `iskandercoin`, `isk` (replacing `texitcoin`, `txc`)
+- "View address on mempool.texitcoin.org" tooltip → "…mempool.iskandercoin.com"
+- Wrong-chain QR rejection list keeps Bitcoin/Litecoin/etc. but excludes ISK
 
-- `src/lib/txc/esplora.ts` — expose status from `get`, add fallback branch in `addressUtxos`.
-- `src/lib/txc/utxo-rebuild.ts` (new) — checkpointed history walker.
-- No call-site changes needed in `Wallet.tsx` / `MigrationScreen.tsx` — they all go through `esplora.addressUtxos()`.
+Network constants (`TXC_NETWORK`, coin type 969696, API base) stay as you already have them — those are correct for ISK and the ported code reads them from `network.ts`.
 
-## Out of scope
+## Things I will NOT change
 
-- Raising the server-side electrs limit (separate ops task, not code).
-- Migrating all addresses to the rebuild path — only kicks in on 400.
-- Caching `/txs/mempool` (it changes constantly; always fresh).
-- Background prefetch on app load — fallback runs lazily on first UTXO need.
+- Vault encryption format / `EncryptedBlob` / passphrase wording (just renamed last turn).
+- Network constants in `network.ts`.
+- Server-side files, auth, Supabase wiring.
+- Existing per-index account rows or the "Total Received / Sent" reconciliation we fixed earlier.
 
-## Verification
+## Technical notes
 
-1. Send screen on the affected address loads UTXOs without the 400 error.
-2. First load shows scan progress, second load is near-instant (uses cache).
-3. Sending from a normal address (<50k history) still uses the fast `/utxo` path — no regression.
-4. After a new incoming tx, refresh picks it up via the incremental walk.
+- No new npm dependencies — TXC and ISK have identical `package.json`.
+- HD discovery makes one `addressInfo` call per scanned index (≤20 per branch beyond highest used). Cached in localStorage so refresh is cheap.
+- HD send signs each input with its own derived key, so a single tx may carry signatures from many `m/.../i` keys.
+- Tokens UI calls existing `omni.functions.ts` server functions — no edge-function changes.
+
+## Open questions before I start
+
+1. **Phase 3 (tokens)** — port now, or skip? If port, any property IDs to put in the built-in allowlist?
+2. Anything in the TXC version you've seen and *don't* want?
+
+If you just say "go", I'll do Phase 1 and 2 and pause before Phase 3 for your call on tokens.
