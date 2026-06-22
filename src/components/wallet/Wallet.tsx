@@ -1185,6 +1185,33 @@ function WalletScreen({
 
   const accountList = (
     <div className="space-y-1">
+      {hdGroups.length > 0 && (
+        <div className="mb-2 space-y-1">
+          {hdGroups.map((g) => {
+            const isActive = activeAggregate === g.seedKey;
+            return (
+              <button
+                key={`hd:${g.seedKey}`}
+                type="button"
+                onClick={() => setActiveAggregate(g.seedKey)}
+                className={`flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-xs transition ${
+                  isActive
+                    ? "border-primary bg-primary/5"
+                    : "border-border hover:border-foreground/30"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="font-medium truncate">{g.label}</div>
+                  <div className="text-[10px] text-muted-foreground">
+                    {g.addresses.length} addresses · pooled view
+                  </div>
+                </div>
+                <Badge variant="secondary" className="text-[10px]">HD</Badge>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {visibleAccounts.map((a, i) => {
         const isArchived = archived.has(a.address);
         const isDragOver = dragOverAddr === a.address && dragAddr && dragAddr !== a.address;
