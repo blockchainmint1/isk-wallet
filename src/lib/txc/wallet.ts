@@ -160,13 +160,6 @@ function scriptFor(
       : bitcoin.payments.p2pkh({ pubkey, network: TXC_NETWORK });
   if (!payment.output) throw new Error("Failed to derive output script");
   return payment.output;
-  /**
-   * Identifies which seed this address came from so the UI can group every
-   * derived address from the same mnemonic into one "HD wallet" view.
-   * "primary" = the vault's main mnemonic, "extra:N" = the Nth extra seed,
-   * "wif:N" = the Nth imported WIF (one-of-one group).
-   */
-  seedKey?: string;
 }
 
 function wifDecode(value: string): { version: number; privateKey: Uint8Array; compressed: boolean } {
