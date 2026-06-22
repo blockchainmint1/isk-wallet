@@ -1480,7 +1480,20 @@ function WalletScreen({
       <aside className="hidden md:block">{sidebarControls}</aside>
 
       <section className="min-w-0">
-        {active ? (
+        {activeGroup ? (
+          <HdGroupPanel
+            key={`hd:${activeGroup.seedKey}`}
+            group={activeGroup}
+            ownLabelByAddress={ownLabelByAddress}
+            onSelectAddress={(address) => {
+              const idx = visibleAccounts.findIndex((a) => a.address === address);
+              if (idx >= 0) {
+                setActiveIdx(idx);
+                setActiveAggregate(null);
+              }
+            }}
+          />
+        ) : active ? (
           <AccountPanel
             key={active.address}
             account={active}
