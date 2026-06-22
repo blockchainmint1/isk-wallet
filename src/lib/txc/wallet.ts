@@ -252,10 +252,42 @@ export async function importWif(
   };
 }
 
+/**
+ * Derive a single HD address at an arbitrary BIP44/BIP84 path component:
+ *   m/44'/coin'/0'/{branch}/{index}    (legacy)
+ *   m/84'/coin'/0'/{branch}/{index}    (segwit)
+ * Branch 0 = external (receive), 1 = internal (change).
+ */
+export async function deriveHdAddressAt(
+  mnemonic: string,
+  type: AddressType,
+  branch: 0 | 1,
+  index: number,
+): Promise<string> {
+  const { bitcoin, BIP32 } = await getLibs();
+  const seed = mnemonicToSeed(mnemonic);
+  const root = BIP32.fromSeed(seed, TXC_NETWORK);
+  const accountBase = (type === "segwit" ? TXC_BIP84_BASE : TXC_DERIVATION_BASE).replace(/\/0$/, "");
+  const child = root.derivePath(`${accountBase}/${branch}/${index}`);
+  return addressFor(bitcoin, child.publicKey, type);
+}
+
+/**
+ * Normalize an ISK address. Bech32 (P2WPKH) addresses are case-insensitive
+ * per BIP173 but must be all-lower or all-upper — mixed case fails decode.
+ * Users frequently paste "ISK1q…"; lowercase the whole string when the HRP
+ * matches. Legacy K-addresses (base58) are case-sensitive and untouched.
+ */
+export function normalizeTxcAddress(addr: string): string {
+  const trimmed = addr.trim();
+  if (/^isk1/i.test(trimmed)) return trimmed.toLowerCase();
+  return trimmed;
+}
+
 export async function validateTxcAddress(addr: string): Promise<boolean> {
   const { bitcoin } = await getLibs();
   try {
-    bitcoin.address.toOutputScript(addr.trim(), TXC_NETWORK);
+    bitcoin.address.toOutputScript(normalizeTxcAddress(addr), TXC_NETWORK);
     return true;
   } catch {
     return false;
