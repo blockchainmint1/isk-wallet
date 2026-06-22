@@ -10,6 +10,7 @@
 import { txcToSats } from "./units";
 
 export interface ParsedRecipient { address: string; amountSats: number }
+export interface RecipientRow { address: string; amount: string }
 
 function parseJsonObject(src: string): ParsedRecipient[] {
   const obj = JSON.parse(src) as Record<string, number | string>;
