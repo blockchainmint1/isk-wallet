@@ -64,6 +64,7 @@ import { useContacts, upsertContact, getContact, type Contact } from "@/lib/txc/
 import { ContactsDialog } from "@/components/wallet/ContactsDialog";
 import { SettingsDialog } from "@/components/wallet/SettingsDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { parseSendCommand } from "@/lib/txc/send-command";
 
 
 type Stage = "boot" | "migrate" | "unlock" | "create" | "import" | "restore" | "wallet" | "storage-error";
