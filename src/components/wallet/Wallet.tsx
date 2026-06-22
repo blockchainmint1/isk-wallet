@@ -316,7 +316,7 @@ export function Wallet() {
 
   // Re-encrypt the entire vault under a new passphrase.
   const changePassphrase = async (current: string, next: string): Promise<void> => {
-    if (next.length < 12) throw new Error("New passphrase must be at least 12 characters");
+    if (next.length < 12) throw new Error("New password must be at least 12 characters");
     const blob = loadVault();
     if (!blob) throw new Error("Vault missing");
     const v = await decryptJson<VaultPayload>(blob, current);
@@ -485,7 +485,7 @@ function UnlockScreen({
     } catch {
       const { lockedUntil } = recordFailure();
       setLockMs(Math.max(0, lockedUntil - Date.now()));
-      toast.error("Wrong passphrase");
+      toast.error("Wrong password");
       setBusy(false);
       return;
     }
@@ -511,11 +511,11 @@ function UnlockScreen({
     <Card className="mx-auto max-w-md">
       <CardHeader>
         <CardTitle>Unlock wallet</CardTitle>
-        <CardDescription>Enter the passphrase you used to encrypt this wallet.</CardDescription>
+        <CardDescription>Enter the password you used to encrypt this wallet.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div>
-          <Label htmlFor="pass">Passphrase</Label>
+          <Label htmlFor="pass">Password</Label>
           <Input
             id="pass"
             type="password"
@@ -601,7 +601,7 @@ function CreateOrImportScreen({
   const save = async () => {
     if (mode === "restore") {
       if (!restoreBlob) return toast.error("Choose a backup file first");
-      if (!pass1) return toast.error("Enter the passphrase used to encrypt the backup");
+      if (!pass1) return toast.error("Enter the password used to encrypt the backup");
       setBusy(true);
       try {
         const payload = await decryptJson<VaultPayload>(restoreBlob, pass1);
@@ -613,15 +613,15 @@ function CreateOrImportScreen({
         setRestoreFileName("");
       } catch (e) {
         devError(e);
-        toast.error("Wrong passphrase or corrupt backup file");
+        toast.error("Wrong password or corrupt backup file");
       } finally {
         setBusy(false);
       }
       return;
     }
 
-    if (pass1.length < 12) return toast.error("Passphrase must be at least 12 characters");
-    if (pass1 !== pass2) return toast.error("Passphrases don't match");
+    if (pass1.length < 12) return toast.error("Password must be at least 12 characters");
+    if (pass1 !== pass2) return toast.error("Passwords don't match");
 
     setBusy(true);
     try {
@@ -714,7 +714,7 @@ function CreateOrImportScreen({
             ? "A new 12-word seed has been generated. Write it down — anyone with the seed can spend your ISK."
             : mode === "import"
               ? "Restore from a 12/24-word BIP39 seed phrase, or import a single WIF private key."
-              : "Restore from an encrypted backup file (.json) you previously exported. You'll need the passphrase used at backup time."}
+              : "Restore from an encrypted backup file (.json) you previously exported. You'll need the password used at backup time."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -854,23 +854,23 @@ function CreateOrImportScreen({
 
         {mode === "restore" ? (
           <div className="border-t border-border pt-4">
-            <Label htmlFor="p1">Backup passphrase</Label>
+            <Label htmlFor="p1">Backup password</Label>
             <Input
               id="p1"
               type="password"
               value={pass1}
               onChange={(e) => setPass1(e.target.value)}
-              placeholder="Passphrase used when this backup was created"
+              placeholder="Password used when this backup was created"
             />
           </div>
         ) : mode === "import" || (mode === "create" && confirmStep) ? (
           <div className="grid grid-cols-2 gap-3 border-t border-border pt-4">
             <div>
-              <Label htmlFor="p1">Passphrase (min 12 chars)</Label>
+              <Label htmlFor="p1">Password (min 12 chars)</Label>
               <Input id="p1" type="password" value={pass1} onChange={(e) => setPass1(e.target.value)} />
             </div>
             <div>
-              <Label htmlFor="p2">Confirm passphrase</Label>
+              <Label htmlFor="p2">Confirm password</Label>
               <Input id="p2" type="password" value={pass2} onChange={(e) => setPass2(e.target.value)} />
             </div>
           </div>
@@ -1283,7 +1283,7 @@ function WalletScreen({
       {addOpen && (
         <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
           <Label htmlFor="addpass" className="text-xs">
-            Re-enter passphrase to derive next {addType === "segwit" ? "SegWit (isk1q…)" : "Legacy (K…)"} address
+            Re-enter password to derive next {addType === "segwit" ? "SegWit (isk1q…)" : "Legacy (K…)"} address
           </Label>
           <Input
             id="addpass"
@@ -1318,7 +1318,7 @@ function WalletScreen({
           />
           <Input
             type="password"
-            placeholder="Vault passphrase"
+            placeholder="Vault password"
             value={impPass}
             onChange={(e) => setImpPass(e.target.value)}
           />
@@ -1378,7 +1378,7 @@ function WalletScreen({
           <Button size="sm" variant="ghost" title="Restore & sweep old wallet backup" onClick={() => setSweepOpen(true)}>
             <Download className="h-4 w-4" />
           </Button>
-          <Button size="sm" variant="ghost" title="Backup, passphrase & keys" onClick={() => setSettingsOpen(true)}>
+          <Button size="sm" variant="ghost" title="Backup, password & keys" onClick={() => setSettingsOpen(true)}>
             <Settings className="h-4 w-4" />
           </Button>
         </div>
@@ -1771,11 +1771,11 @@ function AccountPanel({
             <DialogDescription>
               Adds <span className="font-mono text-xs">{counterpart?.address}</span> to your wallet
               using the same private key as <span className="font-medium">{account.label}</span>.
-              Enter your passphrase to re-encrypt the vault.
+              Enter your password to re-encrypt the vault.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <Label htmlFor="add-cp-pass">Passphrase</Label>
+            <Label htmlFor="add-cp-pass">Password</Label>
             <Input
               id="add-cp-pass"
               type="password"
@@ -2793,7 +2793,7 @@ function SweepDialog({
                 <div className="flex gap-2">
                   <Input
                     type="password"
-                    placeholder="Vault passphrase"
+                    placeholder="Vault password"
                     value={importPass}
                     onChange={(e) => setImportPass(e.target.value)}
                     className="h-8 text-xs"
@@ -2841,7 +2841,7 @@ function SweepDialog({
                 <div className="flex gap-2">
                   <Input
                     type="password"
-                    placeholder="Vault passphrase"
+                    placeholder="Vault password"
                     value={importPass}
                     onChange={(e) => setImportPass(e.target.value)}
                     className="h-8 text-xs"
