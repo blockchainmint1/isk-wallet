@@ -2237,7 +2237,7 @@ function SendPanel({
                           if (idx === i) return s;
                           try { return s + txcToSats(x.amount || "0"); } catch { return s; }
                         }, 0);
-                        const estFee = (10 + 148 * numInputs + 34 * (recipients.length + 1)) * feeRate;
+                        const estFee = Math.ceil((10 + 148 * numInputs + 34 * (recipients.length + 1)) * feeRate) + 50;
                         const max = Math.max(0, balance - estFee - otherSats);
                         updateRecipient(i, { amount: satsToTxc(max) });
                       }}
