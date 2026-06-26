@@ -476,13 +476,21 @@ function HdSendPanel({
 
   const setMaxFor = (i: number) => {
     if (!pool) return;
-    const allUtxoCount = Array.from(pool.byAddress.values()).reduce((s, l) => s + l.length, 0);
+    // Per-input vbytes based on actual account type (matches buildAndSignPooled).
+    const accountByAddr = new Map(group.addresses.map((a) => [a.address, a]));
+    let inputVB = 0;
+    for (const [addrKey, list] of pool.byAddress) {
+      const acct = accountByAddr.get(addrKey);
+      const per = acct?.type === "segwit" ? 68 : 148;
+      inputVB += per * list.length;
+    }
     const otherSats = recipients.reduce((s, r, idx) => {
       if (idx === i || !r.amount.trim()) return s;
       try { return s + txcToSats(r.amount); } catch { return s; }
     }, 0);
-    const estVB = 11 + 100 * allUtxoCount + 34 * (recipients.length + 1);
-    const estFee = Math.max(estVB * feeRate, 250);
+    const estVB = 11 + inputVB + 34 * (recipients.length + 1);
+    // Add a small safety buffer so the on-chain fee can't exceed our estimate.
+    const estFee = Math.max(Math.ceil(estVB * feeRate) + 50, 250);
     const max = Math.max(0, pool.totalMature - otherSats - estFee);
     updateRecipient(i, { amount: satsToTxc(max) });
   };
