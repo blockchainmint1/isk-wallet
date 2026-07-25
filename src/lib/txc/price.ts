@@ -1,6 +1,5 @@
-// TXC fiat price via mempool.iskandercoin.com `/api/v1/prices`.
+// ISK fiat price via api.mempool.iskandercoin.com `/api/v1/prices`.
 // Same shape as mempool.space prices endpoint.
-import { TXC_API_BASE } from "./network";
 
 export interface PriceSnapshot {
   time: number;
@@ -15,10 +14,12 @@ export interface PriceSnapshot {
 let cached: { at: number; data: PriceSnapshot } | null = null;
 const TTL_MS = 60_000;
 
+const PRICE_URL = "https://api.mempool.iskandercoin.com/api/v1/prices";
+
 export async function fetchTxcPrice(): Promise<PriceSnapshot | null> {
   if (cached && Date.now() - cached.at < TTL_MS) return cached.data;
   try {
-    const res = await fetch(`${TXC_API_BASE}/v1/prices`);
+    const res = await fetch(PRICE_URL);
     if (!res.ok) return cached?.data ?? null;
     const data = (await res.json()) as PriceSnapshot;
     if (typeof data?.USD !== "number" || !isFinite(data.USD) || data.USD <= 0) {
