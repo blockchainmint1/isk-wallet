@@ -53,7 +53,7 @@ const SECURITY_HEADERS: Record<string, string> = {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self' https://mempool.iskandercoin.com",
+    "connect-src 'self' https://mempool.iskandercoin.com https://api.mempool.iskandercoin.com",
     "media-src 'self' blob:",
     "frame-ancestors 'none'",
     "base-uri 'self'",
