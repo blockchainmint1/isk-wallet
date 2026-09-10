@@ -64,7 +64,11 @@ export function recordSpentInputs(rawHex: string, txid: string): void {
     const ledger = prune(load());
     const now = Date.now();
     for (const vin of tx.ins) {
-      const prevTxid = Buffer.from(vin.hash).reverse().toString("hex");
+      // tx.ins[].hash is the internal (little-endian) txid — reverse for display form.
+      const prevTxid = Array.from(vin.hash)
+        .reverse()
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
       ledger[`${prevTxid}:${vin.index}`] = { spentBy: txid, ts: now };
     }
     save(ledger);
