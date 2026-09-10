@@ -74,7 +74,8 @@ export const esplora = {
       minimumFee: 1,
     })),
   addressInfo: (a: string) => get<AddressInfo>(`/address/${a}`),
-  addressUtxos: async (a: string): Promise<Utxo[]> => {
+  /** Raw indexer view — may still include outpoints our own pending txs spend. */
+  addressUtxosRaw: async (a: string): Promise<Utxo[]> => {
     try {
       return await get<Utxo[]>(`/address/${a}/utxo`);
     } catch (err) {
@@ -88,6 +89,16 @@ export const esplora = {
       }
       throw err;
     }
+  },
+  /**
+   * Spendable view: the indexer's UTXO set minus outpoints we already spent in
+   * a broadcast-but-unconfirmed transaction. Reusing those inputs is exactly
+   * what triggers `txn-mempool-conflict`.
+   */
+  async addressUtxos(a: string): Promise<Utxo[]> {
+    const utxos = await this.addressUtxosRaw(a);
+    const { filterPendingSpent } = await import("./pending-spends");
+    return filterPendingSpent(utxos);
   },
   // Alias used by HD panel; resolves into the same UTXO list (with fallback handled above).
   addressUtxosResolved(a: string): Promise<Utxo[]> { return this.addressUtxos(a); },
@@ -114,8 +125,26 @@ export const esplora = {
       body: rawHex,
     });
     const text = await res.text();
-    if (!res.ok) throw new Error(text || `Broadcast failed (${res.status})`);
-    return text.trim();
+    if (!res.ok) {
+      if (/mempool-conflict|already spent|missing-inputs|bad-txns-inputs/i.test(text)) {
+        // Our view of which coins are unspent was stale. Wipe the cached
+        // history-rebuild snapshots so the next attempt re-reads the chain.
+        const { resetAllUtxoCaches } = await import("./utxo-rebuild");
+        resetAllUtxoCaches();
+        throw new Error(
+          "Some of the coins in this transaction were already spent by another pending transaction. Your balance has been refreshed — wait for the pending transaction to confirm, then try again.",
+        );
+      }
+      throw new Error(text || `Broadcast failed (${res.status})`);
+    }
+    const txid = text.trim();
+    try {
+      const { recordSpentInputs } = await import("./pending-spends");
+      recordSpentInputs(rawHex, txid);
+    } catch {
+      /* non-fatal */
+    }
+    return txid;
   },
 };
 
