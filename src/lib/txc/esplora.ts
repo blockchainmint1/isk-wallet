@@ -125,8 +125,26 @@ export const esplora = {
       body: rawHex,
     });
     const text = await res.text();
-    if (!res.ok) throw new Error(text || `Broadcast failed (${res.status})`);
-    return text.trim();
+    if (!res.ok) {
+      if (/mempool-conflict|already spent|missing-inputs|bad-txns-inputs/i.test(text)) {
+        // Our view of which coins are unspent was stale. Wipe the cached
+        // history-rebuild snapshots so the next attempt re-reads the chain.
+        const { resetAllUtxoCaches } = await import("./utxo-rebuild");
+        resetAllUtxoCaches();
+        throw new Error(
+          "Some of the coins in this transaction were already spent by another pending transaction. Your balance has been refreshed — wait for the pending transaction to confirm, then try again.",
+        );
+      }
+      throw new Error(text || `Broadcast failed (${res.status})`);
+    }
+    const txid = text.trim();
+    try {
+      const { recordSpentInputs } = await import("./pending-spends");
+      recordSpentInputs(rawHex, txid);
+    } catch {
+      /* non-fatal */
+    }
+    return txid;
   },
 };
 
