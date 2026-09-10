@@ -49,6 +49,20 @@ function resetCheckpoint(address: string): void {
   }
 }
 
+/** Wipe every cached UTXO snapshot (used after a double-spend rejection). */
+export function resetAllUtxoCaches(): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(CACHE_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) localStorage.removeItem(k);
+  } catch {
+    // ignore
+  }
+}
+
 async function fetchJson<T>(path: string): Promise<T> {
   const res = await fetch(`${TXC_API_BASE}${path}`);
   if (!res.ok) throw new Error(`Esplora ${path} ${res.status}`);
