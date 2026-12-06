@@ -120,6 +120,14 @@ test("today's vaults still open, and a stronger future vault opens too", async (
   await expect(decryptJson(stronger, "wrong password")).rejects.toThrow();
 });
 
+test("the stronger save format is written with 600,000 rounds and opens again", async () => {
+  const saved = await encryptJson({ hello: "isk" }, "correct horse battery", 2);
+  expect(saved).toMatchObject({ v: 2, kdf: "PBKDF2-SHA256", iter: 600_000 });
+  expect(isEncryptedBlob(saved)).toBe(true);
+  expect(await decryptJson<{ hello: string }>(saved, "correct horse battery")).toEqual({ hello: "isk" });
+  await expect(decryptJson(saved, "wrong password")).rejects.toThrow();
+});
+
 test("a wallet file claiming absurdly weak or huge stretching is refused", async () => {
   const weak = { ...(await encryptV2({}, "p", 100_000)), iter: 10 };
   expect(isEncryptedBlob(weak)).toBe(false);

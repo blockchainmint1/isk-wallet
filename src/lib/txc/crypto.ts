@@ -8,6 +8,10 @@ const V1_ITERATIONS = 250_000;
 // later without stranding older vaults or backup files. Reading v2 ships
 // before writing it: a vault must never be saved in a form that the previous
 // release of this app cannot open.
+const V2_ITERATIONS = 600_000;
+// Which version new saves are written in. Stays 1 until a release that can
+// READ version 2 is live on the published site; only then change it to 2.
+export const VAULT_WRITE_VERSION: 1 | 2 = 1;
 const MIN_ITERATIONS = 100_000;
 const MAX_ITERATIONS = 10_000_000;
 
@@ -78,16 +82,24 @@ function iterationsOf(blob: EncryptedBlob): number {
   return blob.v === 2 ? blob.iter : V1_ITERATIONS;
 }
 
-export async function encryptJson(data: unknown, passphrase: string): Promise<EncryptedBlob> {
+export async function encryptJson(
+  data: unknown,
+  passphrase: string,
+  version: 1 | 2 = VAULT_WRITE_VERSION,
+): Promise<EncryptedBlob> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveKey(passphrase, salt, V1_ITERATIONS);
+  const iterations = version === 2 ? V2_ITERATIONS : V1_ITERATIONS;
+  const key = await deriveKey(passphrase, salt, iterations);
   const ct = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv: iv as BufferSource },
     key,
     enc.encode(JSON.stringify(data)),
   );
-  return { v: 1, salt: b64encode(salt), iv: b64encode(iv), ct: b64encode(ct) };
+  const body = { salt: b64encode(salt), iv: b64encode(iv), ct: b64encode(ct) };
+  return version === 2
+    ? { v: 2, kdf: "PBKDF2-SHA256", iter: iterations, ...body }
+    : { v: 1, ...body };
 }
 
 export async function decryptJson<T>(blob: EncryptedBlob, passphrase: string): Promise<T> {
