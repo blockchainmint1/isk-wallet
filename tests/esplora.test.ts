@@ -1,14 +1,19 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Transaction } from "bitcoinjs-lib";
 import { esplora } from "../src/lib/txc/esplora";
 
 const originalFetch = globalThis.fetch;
-const parent = new Transaction();
-parent.addInput(new Uint8Array(32).fill(1), 0);
-parent.addOutput(new Uint8Array([0x51]), 1000n);
-const txid = parent.getId();
-const hex = parent.toHex();
+function makeParent(seed: number) {
+  const parent = new Transaction();
+  parent.addInput(new Uint8Array(32).fill(seed), 0);
+  parent.addOutput(new Uint8Array([0x51]), 1000n);
+  return { txid: parent.getId(), hex: parent.toHex() };
+}
+let seed = 0;
+let txid = "";
+let hex = "";
 
+beforeEach(() => { ({ txid, hex } = makeParent(++seed)); });
 afterEach(() => { globalThis.fetch = originalFetch; });
 
 test("a primary 404 retrieves the same verified transaction from the alternate ISK explorer", async () => {
@@ -53,4 +58,32 @@ test("failed lookups are not cached permanently", async () => {
   await expect(esplora.txHex(txid)).rejects.toThrow("Nothing was sent");
   globalThis.fetch = (async () => new Response(hex)) as typeof fetch;
   expect(await esplora.txHex(txid)).toBe(hex);
+});
+test("a busy explorer refusing a lookup on both hosts is retried until it answers", async () => {
+  let requests = 0;
+  globalThis.fetch = (async () => {
+    requests++;
+    return requests <= 2
+      ? new Response("Non-JSON RPC response (500): Work queue depth exceeded", { status: 404 })
+      : new Response(hex);
+  }) as typeof fetch;
+  expect(await esplora.txHex(txid)).toBe(hex);
+  expect(requests).toBe(3);
+});
+
+test("a send with many inputs looks up at most three parents at a time", async () => {
+  const parents = Array.from({ length: 12 }, (_, i) => makeParent(100 + i));
+  const byId = new Map(parents.map((p) => [p.txid, p.hex]));
+  let active = 0;
+  let peak = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    active--;
+    return new Response(byId.get(String(input).split("/tx/")[1].split("/")[0])!);
+  }) as typeof fetch;
+  const results = await Promise.all(parents.map((p) => esplora.txHex(p.txid)));
+  expect(results).toEqual(parents.map((p) => p.hex));
+  expect(peak).toBe(3);
 });

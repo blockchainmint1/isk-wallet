@@ -66,26 +66,70 @@ const coinbaseCache = new Map<string, boolean>();
 // Several selected outputs can share a parent transaction. Share its lookup
 // while signing, and retry a missing result through the alternate ISK host.
 const pendingHexLookups = new Map<string, Promise<string>>();
+// Confirmed parents never change, so a verified result is reused for the session.
+const verifiedHex = new Map<string, string>();
+
+// A send with many inputs needs one parent per input. The node behind the
+// explorer answers a burst with "Work queue depth exceeded" (surfaced as 404),
+// so lookups run a few at a time and a refused one is retried after a pause.
+const MAX_PARALLEL_HEX_LOOKUPS = 3;
+const HEX_RETRY_DELAYS_MS = [300, 700, 1500];
+let activeHexLookups = 0;
+const hexLookupQueue: Array<() => void> = [];
+
+async function withHexSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (activeHexLookups >= MAX_PARALLEL_HEX_LOOKUPS) {
+    await new Promise<void>((resolve) => hexLookupQueue.push(resolve));
+  } else {
+    activeHexLookups++;
+  }
+  try {
+    return await run();
+  } finally {
+    const next = hexLookupQueue.shift();
+    if (next) next();
+    else activeHexLookups--;
+  }
+}
+
+const isBusyStatus = (status: number) => status === 404 || status === 429 || status >= 500;
+
+/** One pass over both hosts; undefined means "busy or missing, worth another try". */
+async function fetchHexOnce(key: string): Promise<string | undefined> {
+  for (const base of [TXC_API_BASE, "https://api.mempool.iskandercoin.com/api"]) {
+    let response: Response;
+    try {
+      response = await fetch(`${base}/tx/${key}/hex`);
+    } catch {
+      continue;
+    }
+    if (response.ok) return response.text();
+    if (!isBusyStatus(response.status)) {
+      throw new EsploraHttpError(`/tx/${key}/hex`, response.status, await response.text().catch(() => ""));
+    }
+  }
+  return undefined;
+}
 
 async function transactionHex(txid: string): Promise<string> {
   if (!/^[a-f0-9]{64}$/i.test(txid)) throw new Error("Invalid transaction ID");
   const key = txid.toLowerCase();
+  const known = verifiedHex.get(key);
+  if (known) return known;
   const existing = pendingHexLookups.get(key);
   if (existing) return existing;
 
-  const lookup = (async () => {
-    let hex: string;
-    try {
-      hex = await get<string>(`/tx/${key}/hex`);
-    } catch (err) {
-      if (!(err instanceof EsploraHttpError) || err.status !== 404) throw err;
-      const response = await fetch(`https://api.mempool.iskandercoin.com/api/tx/${key}/hex`);
-      if (!response.ok) {
-        throw new Error(
-          "The explorer cannot retrieve a transaction needed to prepare this send. Nothing was sent. Please try again shortly; if it continues, the explorer needs attention.",
-        );
-      }
-      hex = await response.text();
+  const lookup = withHexSlot(async () => {
+    let hex: string | undefined;
+    for (let attempt = 0; ; attempt++) {
+      hex = await fetchHexOnce(key);
+      if (hex !== undefined || attempt >= HEX_RETRY_DELAYS_MS.length) break;
+      await new Promise((resolve) => setTimeout(resolve, HEX_RETRY_DELAYS_MS[attempt]));
+    }
+    if (hex === undefined) {
+      throw new Error(
+        "The explorer cannot retrieve a transaction needed to prepare this send. Nothing was sent. Please try again shortly; if it continues, the explorer needs attention.",
+      );
     }
     const clean = hex.trim();
     if (!/^(?:[a-f0-9]{2})+$/i.test(clean)) {
@@ -95,8 +139,9 @@ async function transactionHex(txid: string): Promise<string> {
     if (Transaction.fromHex(clean).getId() !== key) {
       throw new Error("The explorer returned a different transaction. Nothing was sent.");
     }
+    verifiedHex.set(key, clean);
     return clean;
-  })();
+  });
   pendingHexLookups.set(key, lookup);
   try {
     return await lookup;
