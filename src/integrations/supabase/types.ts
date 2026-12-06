@@ -21,6 +21,7 @@ export type Database = {
           lowest_scanned: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           highest_scanned?: number | null
           id: number
@@ -46,7 +47,7 @@ export type Database = {
           ispending: boolean
           propertyid: number | null
           propertyname: string | null
-          raw: Json
+          raw: NonNullable<Json>
           reference_address: string | null
           sending_address: string
           txid: string
@@ -55,6 +56,7 @@ export type Database = {
           updated_at: string
           valid: boolean | null
         }
+        ComputedFields: never
         Insert: {
           amount?: string | null
           block?: number | null
@@ -65,7 +67,7 @@ export type Database = {
           ispending?: boolean
           propertyid?: number | null
           propertyname?: string | null
-          raw: Json
+          raw: NonNullable<Json>
           reference_address?: string | null
           sending_address: string
           txid: string
@@ -84,7 +86,7 @@ export type Database = {
           ispending?: boolean
           propertyid?: number | null
           propertyname?: string | null
-          raw?: Json
+          raw?: NonNullable<Json>
           reference_address?: string | null
           sending_address?: string
           txid?: string
