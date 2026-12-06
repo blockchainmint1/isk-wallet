@@ -10,7 +10,7 @@
 // release it once the spending tx confirms, disappears from the mempool, or the
 // entry ages out.
 import { Transaction } from "bitcoinjs-lib";
-import { esplora } from "./esplora";
+import { esplora, isExplorerBusy } from "./esplora";
 import { devError } from "./log";
 
 const STORAGE_KEY = "txc-pending-spends-v1";
@@ -115,7 +115,13 @@ async function reconcile(ledger: Ledger): Promise<Ledger> {
             if (v.spentBy === txid) delete ledger[k];
           }
         }
-      } catch {
+      } catch (err) {
+        // A busy or unreachable explorer says nothing about the transaction:
+        // keep the coins locked rather than risk spending them twice.
+        if (isExplorerBusy(err)) {
+          statusChecked.delete(txid);
+          return;
+        }
         // Unknown to the indexer — it never made it in, or it was dropped.
         for (const [k, v] of Object.entries(ledger)) {
           if (v.spentBy === txid) delete ledger[k];

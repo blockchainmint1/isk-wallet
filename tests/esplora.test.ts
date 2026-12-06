@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Transaction } from "bitcoinjs-lib";
 import { esplora } from "../src/lib/txc/esplora";
+import { filterPendingSpent, recordSpentInputs } from "../src/lib/txc/pending-spends";
 
 const originalFetch = globalThis.fetch;
 function makeParent(seed: number) {
@@ -86,4 +87,30 @@ test("a send with many inputs looks up at most three parents at a time", async (
   const results = await Promise.all(parents.map((p) => esplora.txHex(p.txid)));
   expect(results).toEqual(parents.map((p) => p.hex));
   expect(peak).toBe(3);
+});
+
+function pendingSpendOf(parentTxid: string) {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  const spend = new Transaction();
+  spend.addInput(Uint8Array.from(parentTxid.match(/../g)!.map((b) => parseInt(b, 16))).reverse(), 0);
+  spend.addOutput(new Uint8Array([0x51]), 900n);
+  recordSpentInputs(spend.toHex(), spend.getId());
+}
+
+test("a busy explorer does not release coins already spent by a pending send", async () => {
+  pendingSpendOf(txid);
+  globalThis.fetch = (async () =>
+    new Response("Non-JSON RPC response (500): Work queue depth exceeded", { status: 404 })) as typeof fetch;
+  expect(await filterPendingSpent([{ txid, vout: 0 }])).toEqual([]);
+});
+
+test("coins are released when the explorer confirms the pending send does not exist", async () => {
+  pendingSpendOf(txid);
+  globalThis.fetch = (async () => new Response("Transaction not found", { status: 404 })) as typeof fetch;
+  expect(await filterPendingSpent([{ txid, vout: 0 }])).toEqual([{ txid, vout: 0 }]);
 });

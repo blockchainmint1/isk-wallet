@@ -42,18 +42,34 @@ export interface Tx {
   status: { confirmed: boolean; block_height?: number; block_time?: number };
 }
 
-class EsploraHttpError extends Error {
+export class EsploraHttpError extends Error {
   constructor(public readonly path: string, public readonly status: number, public readonly body: string) {
     super(`Esplora ${path} ${status}`);
   }
 }
 
+// The node behind the explorer refuses work when overloaded and the explorer
+// reports that as an error (often a 404), so it is not proof something is missing.
+const BUSY_BODY_RE = /work queue depth|rpc response/i;
+const BUSY_RETRY_DELAYS_MS = [300, 700, 1500];
+
+/** True when an explorer failure means "busy, ask again", not "does not exist". */
+export function isExplorerBusy(err: unknown): boolean {
+  if (!(err instanceof EsploraHttpError)) return true; // network failure
+  return err.status === 429 || err.status >= 500 || BUSY_BODY_RE.test(err.body);
+}
+
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${TXC_API_BASE}${path}`);
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new EsploraHttpError(path, res.status, body);
+  let res = await fetch(`${TXC_API_BASE}${path}`);
+  let body = "";
+  for (let attempt = 0; !res.ok; attempt++) {
+    body = await res.text().catch(() => "");
+    const busy = res.status === 429 || res.status === 503 || BUSY_BODY_RE.test(body);
+    if (!busy || attempt >= BUSY_RETRY_DELAYS_MS.length) break;
+    await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_DELAYS_MS[attempt]));
+    res = await fetch(`${TXC_API_BASE}${path}`);
   }
+  if (!res.ok) throw new EsploraHttpError(path, res.status, body);
   const ct = res.headers.get("content-type") || "";
   return (ct.includes("application/json") ? res.json() : res.text()) as Promise<T>;
 }
