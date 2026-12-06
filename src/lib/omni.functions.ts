@@ -5,14 +5,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-// Loose TXC address validator (legacy base58 + bech32) used to constrain
+// Loose ISK address validator (legacy base58 + bech32) used to constrain
 // proxy inputs against random abuse.
 const addressSchema = z
   .string()
   .trim()
   .min(20)
   .max(120)
-  .regex(/^([1-9A-HJ-NP-Za-km-z]{26,90}|(?:tb|bc|txc|tx)1[ac-hj-np-z02-9]{6,90})$/i, {
+  .regex(/^([1-9A-HJ-NP-Za-km-z]{26,90}|(?:isk)1[ac-hj-np-z02-9]{6,90})$/i, {
     message: "Invalid address",
   });
 
@@ -23,8 +23,11 @@ function safeError(method: string, e: unknown): string {
   return "Omni RPC unavailable";
 }
 
+// These endpoints are reachable by anyone on the internet and each call costs
+// node work, so they stay closed until the Tokens screen ships and
+// OMNI_PUBLIC_ENABLED is set to "true" alongside the RPC settings.
 function rpcConfigured(): boolean {
-  return !!process.env.OMNI_RPC_URL;
+  return !!process.env["OMNI_RPC_URL"] && process.env["OMNI_PUBLIC_ENABLED"] === "true";
 }
 
 async function rpc<T>(method: string, params: unknown[]): Promise<T> {
@@ -37,7 +40,7 @@ async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   const r = await fetch(url, {
     method: "POST",
     headers,
-    body: JSON.stringify({ jsonrpc: "1.0", id: "txc-wallet", method, params }),
+    body: JSON.stringify({ jsonrpc: "1.0", id: "isk-wallet", method, params }),
   });
   const text = await r.text();
   if (!text) throw new Error(`RPC ${method}: HTTP ${r.status} ${r.statusText} (empty body)`);
@@ -45,7 +48,7 @@ async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   try {
     j = JSON.parse(text);
   } catch {
-    throw new Error(`RPC ${method}: non-JSON response — ${text.slice(0, 200)}`);
+    throw new Error(`RPC ${method}: non-JSON response (HTTP ${r.status})`);
   }
   if (j.error) throw new Error(j.error.message);
   return j.result as T;
@@ -188,8 +191,8 @@ export const omniListTransactions = createServerFn({ method: "POST" })
     z.object({
       address: addressSchema,
       fromBlock: z.number().int().min(0).max(100_000_000).optional(),
-      maxBlocks: z.number().int().min(1).max(20_000).optional(),
-      maxResults: z.number().int().min(1).max(200).optional(),
+      maxBlocks: z.number().int().min(1).max(2_000).optional(),
+      maxResults: z.number().int().min(1).max(50).optional(),
     }),
   )
   .handler(async ({ data }) => {

@@ -42,12 +42,16 @@ import { fetchTxcPrice, formatUsd, satsToUsd } from "@/lib/txc/price";
 import {
   TXC_DEFAULT_FEE_RATE,
   TXC_DUST_SATS,
+  TXC_MAX_FEE_RATE,
+  clampFeeRate,
+  isUnusuallyHighFee,
   TXC_EXPLORER_ADDR,
   TXC_EXPLORER_TX,
 } from "@/lib/txc/network";
 import {
   buildAndSignPooled,
   normalizeTxcAddress,
+  addressFromScan,
   validateTxcAddress,
   type AccountKey,
   type AddressType,
@@ -458,7 +462,7 @@ function HdSendPanel({
 
   useEffect(() => {
     esplora.feeRates().then((r) => {
-      setFeeRate(Math.max(r.halfHourFee ?? TXC_DEFAULT_FEE_RATE, 2));
+      setFeeRate(clampFeeRate(Math.max(r.halfHourFee ?? TXC_DEFAULT_FEE_RATE, 2)));
     }).catch(() => {});
   }, []);
 
@@ -550,12 +554,12 @@ function HdSendPanel({
         selected.push(t);
         total += t.utxo.value;
         const inputVB = selected.reduce((s, x) => s + (x.account.type === "segwit" ? 68 : 148), 0);
-        const estFee = (11 + inputVB + 34 * outCount) * feeRate;
+        const estFee = Math.ceil((11 + inputVB + 34 * outCount) * feeRate);
         if (total >= totalOut + estFee) { satisfied = true; break; }
       }
       if (!satisfied) {
         const inputVB = selected.reduce((s, x) => s + (x.account.type === "segwit" ? 68 : 148), 0);
-        const estFee = (11 + inputVB + 34 * outCount) * feeRate;
+        const estFee = Math.ceil((11 + inputVB + 34 * outCount) * feeRate);
         const shortBy = totalOut + estFee - total;
         throw new Error(`Insufficient pooled funds after fees — short by ~${satsToTxc(shortBy)} ISK. Pool: ${satsToTxc(bag.totalMature)} ISK across ${all.length} UTXO(s).`);
       }
@@ -591,6 +595,12 @@ function HdSendPanel({
         `Network fee: ${satsToTxc(feeSats)} ISK (${feeRate} sat/vB)\n` +
         `Change → ${receiveAddress}\n\nProceed?`,
       )) {
+        return;
+      }
+      if (
+        isUnusuallyHighFee(feeSats, totalOut) &&
+        !confirm(`Unusually high fee: ${satsToTxc(feeSats)} ISK to send ${satsToTxc(totalOut)} ISK.\n\nSend anyway?`)
+      ) {
         return;
       }
       const txid = await esplora.broadcast(hex);
@@ -686,9 +696,9 @@ function HdSendPanel({
                         onScan={(results) => {
                           const text = results[0]?.rawValue;
                           if (!text) return;
-                          const match = text.match(/^(?:iskandercoin|isk):([^?]+)/i);
-                          const addr = (match ? match[1] : text).trim();
-                          updateRecipient(i, { address: addr });
+                          const scanned = addressFromScan(text);
+                          if (scanned) updateRecipient(i, { address: scanned });
+                          else toast.error("That QR code is not an ISK address");
                           setScanningIdx(null);
                         }}
                         onError={() => setScanningIdx(null)}
@@ -744,8 +754,10 @@ function HdSendPanel({
             id="hd-fee"
             type="number"
             min={1}
+            max={TXC_MAX_FEE_RATE}
+            step={1}
             value={feeRate}
-            onChange={(e) => setFeeRate(Math.max(1, Number(e.target.value) || 1))}
+            onChange={(e) => setFeeRate(clampFeeRate(Number(e.target.value)))}
           />
         </div>
 

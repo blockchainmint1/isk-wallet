@@ -3,6 +3,10 @@
 // upserts every Omni tx into public.omni_txs. The UI calls omniSyncTick on
 // a timer; omniGetSyncState powers the progress indicator.
 //
+// omniSyncTick writes shared state and drives thousands of node calls, so it
+// only runs for a caller that presents OMNI_SYNC_SECRET (a scheduled job, never
+// the browser). With the secret unset it refuses everything.
+//
 // All writes happen via supabaseAdmin (bypasses RLS). Browser code only
 // ever reads from omni_txs via the public RLS policy.
 import { createServerFn } from "@tanstack/react-start";
@@ -19,7 +23,7 @@ async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   const r = await fetch(url, {
     method: "POST",
     headers,
-    body: JSON.stringify({ jsonrpc: "1.0", id: "txc-wallet", method, params }),
+    body: JSON.stringify({ jsonrpc: "1.0", id: "isk-wallet", method, params }),
   });
   const text = await r.text();
   if (!text) throw new Error(`RPC ${method}: empty body (HTTP ${r.status})`);
@@ -92,14 +96,34 @@ function toRow(tx: OmniRpcTx): OmniTxRow {
   };
 }
 
+function sameSecret(given: string, expected: string): boolean {
+  if (given.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < given.length; i++) diff |= given.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
+
 export const omniSyncTick = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
       direction: z.enum(["forward", "backward"]),
-      maxBlocks: z.number().int().min(1).max(10_000).optional(),
+      maxBlocks: z.number().int().min(1).max(2_000).optional(),
+      secret: z.string().min(1).max(200),
     }),
   )
   .handler(async ({ data }) => {
+    const expected = process.env["OMNI_SYNC_SECRET"];
+    if (!expected || !sameSecret(data.secret, expected)) {
+      return {
+        done: true,
+        tip: 0,
+        scanned: 0,
+        inserted: 0,
+        lowest: null as number | null,
+        highest: null as number | null,
+        error: "Not allowed",
+      };
+    }
     if (!process.env.OMNI_RPC_URL) {
       return {
         done: true,
@@ -264,7 +288,7 @@ export const omniSyncTick = createServerFn({ method: "POST" })
         inserted: 0,
         lowest: null as number | null,
         highest: null as number | null,
-        error: (e as Error).message,
+        error: "Omni sync unavailable",
       };
     }
   });

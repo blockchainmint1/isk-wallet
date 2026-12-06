@@ -6,7 +6,7 @@ import { pbkdf2 } from "@noble/hashes/pbkdf2";
 import bs58check from "bs58check";
 
 import { BIP39_ENGLISH_WORDLIST } from "./bip39-wordlist";
-import { TXC_BIP84_BASE, TXC_DERIVATION_BASE, TXC_NETWORK } from "./network";
+import { TXC_BIP84_BASE, TXC_DERIVATION_BASE, TXC_DUST_SATS, TXC_NETWORK, clampFeeRate } from "./network";
 
 export type AddressType = "legacy" | "segwit";
 
@@ -83,6 +83,8 @@ export interface AccountKey {
   type: AddressType;
   /** Compressed secp256k1 public key — needed to build witnessUtxo scripts. */
   publicKey: Uint8Array;
+  /** False only for imported keys in the old uncompressed form; decides WIF export and message-signature headers. */
+  compressed: boolean;
   // Returns a signer for PSBT signing. Returns the private key bytes + pub.
   getSigner: () => Promise<Signer>;
   /**
@@ -105,8 +107,17 @@ export async function generateMnemonic(strength: 128 | 256 = 128): Promise<strin
   return entropyToMnemonic(randomEntropy(strength / 8));
 }
 
+/**
+ * The one spelling of a seed phrase every BIP39 wallet agrees on: lowercase
+ * words separated by single spaces. Apply before validating AND storing, so
+ * stray capitals, tabs, newlines or double spaces never reach key derivation.
+ */
+export function canonicalMnemonic(mnemonic: string): string {
+  return mnemonic.normalize("NFKD").trim().toLowerCase().split(/\s+/).join(" ");
+}
+
 export async function validateMnemonic(mnemonic: string): Promise<boolean> {
-  const words = mnemonic.trim().toLowerCase().split(/\s+/);
+  const words = canonicalMnemonic(mnemonic).split(" ");
   if (![12, 15, 18, 21, 24].includes(words.length)) return false;
   const bits = words.map((word) => {
     const index = BIP39_WORDS.indexOf(word);
@@ -184,12 +195,12 @@ function wifDecode(value: string): { version: number; privateKey: Uint8Array; co
   throw new Error(`Invalid WIF length ${buf.length}`);
 }
 
-/** Encode a 32-byte private key as a compressed WIF string for the TXC network. */
-function wifEncode(privateKey: Uint8Array): string {
-  const buf = new Uint8Array(34);
+/** Encode a 32-byte private key as a WIF string, keeping the key's own compressed/uncompressed form. */
+function wifEncode(privateKey: Uint8Array, compressed: boolean): string {
+  const buf = new Uint8Array(compressed ? 34 : 33);
   buf[0] = TXC_NETWORK.wif;
   buf.set(privateKey, 1);
-  buf[33] = 0x01; // compressed
+  if (compressed) buf[33] = 0x01;
   const encoder = (bs58check as unknown as { encode?: (b: Uint8Array) => string; default?: { encode?: (b: Uint8Array) => string } });
   const encode = encoder.encode ?? encoder.default?.encode;
   if (!encode) throw new Error("bs58check.encode unavailable");
@@ -218,6 +229,7 @@ export async function deriveAccount(
     address,
     type,
     publicKey: pubkey,
+    compressed: true,
     getSigner: async () => ({
       publicKey: pubkey,
       privateKey: child.privateKey!,
@@ -235,6 +247,9 @@ export async function importWif(
   const decoded = wifDecode(wif.trim());
   if (decoded.version !== TXC_NETWORK.wif) throw new Error("Invalid network version");
   if (!ecc.isPrivate(decoded.privateKey)) throw new Error("Private key not in range [1, n)");
+  if (!decoded.compressed && type === "segwit") {
+    throw new Error("This is an old-style (uncompressed) key, which cannot be used with SegWit addresses");
+  }
   const pubkey = ecc.pointFromScalar(decoded.privateKey, decoded.compressed);
   if (!pubkey) throw new Error("Failed to derive public key");
   const address = addressFor(bitcoin, pubkey, type);
@@ -244,6 +259,7 @@ export async function importWif(
     address,
     type,
     publicKey: pubkey,
+    compressed: decoded.compressed,
     getSigner: async () => ({
       publicKey: pubkey,
       privateKey: decoded.privateKey,
@@ -284,6 +300,23 @@ export function normalizeTxcAddress(addr: string): string {
   return trimmed;
 }
 
+/**
+ * Address from a scanned QR code or pasted payment link. Accepts a bare
+ * address or an ISK payment link (iskander:, iskandercoin:, isk:), drops any
+ * "?amount=" tail, and returns null for another coin's link (bitcoin:, …).
+ */
+export function addressFromScan(text: string): string | null {
+  const raw = text.trim();
+  const scheme = raw.match(/^([a-z][a-z0-9+.-]*):(.*)$/i);
+  let body = raw;
+  if (scheme) {
+    if (!/^(iskander|iskandercoin|isk)$/i.test(scheme[1] ?? "")) return null;
+    body = (scheme[2] ?? "").replace(/^\/\//, "");
+  }
+  const address = normalizeTxcAddress(body.split("?")[0] ?? "");
+  return address || null;
+}
+
 export async function validateTxcAddress(addr: string): Promise<boolean> {
   const { bitcoin } = await getLibs();
   try {
@@ -294,16 +327,21 @@ export async function validateTxcAddress(addr: string): Promise<boolean> {
   }
 }
 
-/** Export the active private key for any account as a compressed WIF string. */
+/** Export the private key for any account as WIF, in the same form it was imported or derived. */
 export async function getAccountWif(account: AccountKey): Promise<string> {
   const signer = await account.getSigner();
   if (!signer.privateKey) throw new Error("This account does not expose a private key");
-  return wifEncode(signer.privateKey);
+  return wifEncode(signer.privateKey, account.compressed);
 }
 
 /** Conservative vbyte cost for one input of the given type. */
 function inputVBytes(type: AddressType): number {
   return type === "segwit" ? 68 : 148;
+}
+
+/** Whole-sat fee for an estimated size; the rate is forced to a sane whole number first. */
+export function feeForVBytes(estVBytes: number, feeRate: number): number {
+  return Math.max(Math.ceil(estVBytes * clampFeeRate(feeRate)), 250);
 }
 
 // Build, sign, and broadcast a spend from a single account (1+ recipients).
@@ -346,7 +384,7 @@ export async function buildAndSign(args: {
 
   const numOutputs = outputs.length + 1; // assume change
   const estVBytes = 11 + inputVBytes(account.type) * utxos.length + 34 * numOutputs;
-  const fee = Math.max(estVBytes * feeRate, 250);
+  const fee = feeForVBytes(estVBytes, feeRate);
 
   const sendTotal = outputs.reduce((s, o) => s + o.amountSats, 0);
   const totalIn = utxos.reduce((s, u) => s + u.value, 0);
@@ -356,10 +394,12 @@ export async function buildAndSign(args: {
   for (const o of outputs) {
     psbt.addOutput({ address: o.address, value: BigInt(o.amountSats) });
   }
-  if (change >= 10_000) {
+  const keepChange = change >= TXC_DUST_SATS;
+  if (keepChange) {
     psbt.addOutput({ address: account.address, value: BigInt(change) });
   }
-  // If change is dust, it goes to miners as additional fee.
+  // Dust change goes to miners, so the fee actually paid includes it.
+  const paidFee = keepChange ? fee : fee + change;
 
   const ecSigner = {
     publicKey: signer.publicKey,
@@ -371,7 +411,7 @@ export async function buildAndSign(args: {
 
   psbt.finalizeAllInputs();
   const tx = psbt.extractTransaction();
-  return { hex: tx.toHex(), feeSats: fee };
+  return { hex: tx.toHex(), feeSats: paidFee };
 }
 
 /**
@@ -416,7 +456,7 @@ export async function buildAndSignWithOutputs(args: {
   const opReturnExtra = outputs.filter((o) => o.script).length * 50;
   const numAddrOuts = outputs.filter((o) => o.address).length + 1; // + change
   const estVBytes = 11 + inputVBytes(account.type) * utxos.length + 34 * numAddrOuts + opReturnExtra;
-  const fee = Math.max(estVBytes * feeRate, 250);
+  const fee = feeForVBytes(estVBytes, feeRate);
 
   const sendTotal = outputs.reduce((s, o) => s + o.amountSats, 0);
   const totalIn = utxos.reduce((s, u) => s + u.value, 0);
@@ -430,9 +470,11 @@ export async function buildAndSignWithOutputs(args: {
       psbt.addOutput({ address: o.address, value: BigInt(o.amountSats) });
     }
   }
-  if (change >= 10_000) {
+  const keepChange = change >= TXC_DUST_SATS;
+  if (keepChange) {
     psbt.addOutput({ address: account.address, value: BigInt(change) });
   }
+  const paidFee = keepChange ? fee : fee + change;
 
   const ecSigner = {
     publicKey: signer.publicKey,
@@ -443,7 +485,7 @@ export async function buildAndSignWithOutputs(args: {
   }
   psbt.finalizeAllInputs();
   const tx = psbt.extractTransaction();
-  return { hex: tx.toHex(), feeSats: fee };
+  return { hex: tx.toHex(), feeSats: paidFee };
 }
 
 
@@ -494,9 +536,9 @@ export async function buildAndSignSweep(args: {
   const totalIn = flat.reduce((s, u) => s + u.value, 0);
   const inputCost = flat.reduce((s, u) => s + inputVBytes(u.account.type), 0);
   const estVBytes = 11 + inputCost + 34;
-  const fee = Math.max(estVBytes * feeRate, 250);
+  const fee = feeForVBytes(estVBytes, feeRate);
   const sendAmount = totalIn - fee;
-  if (sendAmount < 546) throw new Error("Total balance too small to cover fee");
+  if (sendAmount < TXC_DUST_SATS) throw new Error("Total balance too small to cover fee");
 
   psbt.addOutput({ address: destination, value: BigInt(sendAmount) });
 
@@ -567,7 +609,7 @@ export async function buildAndSignPooled(args: {
   const inputCost = flat.reduce((s, u) => s + inputVBytes(u.account.type), 0);
   const numOutputs = outputs.length + 1; // assume change
   const estVBytes = 11 + inputCost + 34 * numOutputs;
-  const fee = Math.max(estVBytes * feeRate, 250);
+  const fee = feeForVBytes(estVBytes, feeRate);
 
   const sendTotal = outputs.reduce((s, o) => s + o.amountSats, 0);
   const totalIn = flat.reduce((s, u) => s + u.value, 0);
@@ -577,9 +619,11 @@ export async function buildAndSignPooled(args: {
   for (const o of outputs) {
     psbt.addOutput({ address: o.address, value: BigInt(o.amountSats) });
   }
-  if (change >= 10_000) {
+  const keepChange = change >= TXC_DUST_SATS;
+  if (keepChange) {
     psbt.addOutput({ address: changeAddress, value: BigInt(change) });
   }
+  const paidFee = keepChange ? fee : fee + change;
 
   for (let i = 0; i < flat.length; i++) {
     const signer = await flat[i].account.getSigner();
@@ -591,7 +635,7 @@ export async function buildAndSignPooled(args: {
   }
   psbt.finalizeAllInputs();
   const tx = psbt.extractTransaction();
-  return { hex: tx.toHex(), feeSats: fee, totalIn };
+  return { hex: tx.toHex(), feeSats: paidFee, totalIn };
 }
 
 
@@ -656,8 +700,8 @@ export async function signMessage(account: AccountKey, message: string): Promise
   if (!privKey) throw new Error("Account does not expose a private key for signing");
   const hash = magicHash(message);
   const { signature, recoveryId } = ecc.signRecoverable(hash, privKey);
-  // Compressed pubkey assumed (BIP32 + WIF default). Header = 27 + recId + 4.
-  const header = 27 + recoveryId + 4;
+  // Header = 27 + recId, plus 4 when the address comes from a compressed public key.
+  const header = 27 + recoveryId + (account.compressed ? 4 : 0);
   const out = new Uint8Array(65);
   out[0] = header;
   out.set(signature, 1);

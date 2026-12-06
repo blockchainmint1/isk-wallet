@@ -218,7 +218,9 @@ export const esplora = {
       coinbaseCache.set(txid, cb);
       return cb;
     } catch {
-      return false;
+      // Unknown, not "no": a shallow coin we could not check is treated as
+      // still-locked mining income rather than risking an invalid spend.
+      return true;
     }
   },
   async broadcast(rawHex: string): Promise<string> {

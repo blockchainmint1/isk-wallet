@@ -23,6 +23,7 @@ import {
   encryptJson,
   decryptJson,
   type EncryptedBlob,
+  isEncryptedBlob,
 } from "@/lib/txc/crypto";
 import {
   hasVault,
@@ -34,6 +35,8 @@ import {
 import {
   generateMnemonic,
   validateMnemonic,
+  canonicalMnemonic,
+  addressFromScan,
   deriveAccount,
   importWif,
   validateTxcAddress,
@@ -52,6 +55,9 @@ import { fetchTxcPrice, formatUsd, satsToUsd } from "@/lib/txc/price";
 import {
   TXC_DEFAULT_FEE_RATE,
   TXC_DUST_SATS,
+  TXC_MAX_FEE_RATE,
+  clampFeeRate,
+  isUnusuallyHighFee,
   TXC_EXPLORER_ADDR,
   TXC_EXPLORER_TX,
 } from "@/lib/txc/network";
@@ -70,7 +76,9 @@ import { HdGroupPanel, type HdGroup } from "@/components/wallet/HdGroupPanel";
 
 type Stage = "boot" | "migrate" | "unlock" | "create" | "import" | "restore" | "wallet" | "storage-error";
 
-// In-memory derived wallet state — never contains mnemonic or passphrase.
+// In-memory derived wallet state. It holds no seed phrase or password, but
+// every account's getSigner closure DOES hold that account's private key, so
+// an unlocked session can sign. That is why the session locks itself when idle.
 interface WalletSession {
   accounts: AccountKey[];
   hasMnemonic: boolean;
@@ -119,6 +127,28 @@ async function deriveAllAccounts(vault: VaultPayload): Promise<AccountKey[]> {
   return list;
 }
 
+
+const IDLE_LOCK_MS = 15 * 60 * 1000;
+
+/** Seed phrases saved before imports were tidied may differ from the standard spelling. */
+function hasNonStandardSeed(vault: VaultPayload): boolean {
+  const seeds = [vault.mnemonic, ...(vault.extraSeeds ?? []).map((s) => s.mnemonic)];
+  return seeds.some((m) => typeof m === "string" && m !== canonicalMnemonic(m));
+}
+
+/**
+ * Before a new wallet replaces the one already in this browser: spell out the
+ * consequence and hand the user a backup of the current one first.
+ */
+function confirmReplaceExistingVault(): boolean {
+  if (!hasVault()) return true;
+  const ok = window.confirm(
+    "This browser already holds a wallet. Continuing REPLACES it here.\n\n" +
+      "A backup file of the current wallet will download first — keep it, with its password, or that wallet cannot be opened again.\n\nReplace the current wallet?",
+  );
+  if (ok) triggerVaultDownload();
+  return ok;
+}
 
 function triggerVaultDownload(): void {
   if (typeof window === "undefined") return;
@@ -178,12 +208,43 @@ export function Wallet() {
       derivedCount: v.derivedCount ?? 1,
     });
     setStage("wallet");
+    if (hasNonStandardSeed(v)) {
+      toast.warning("This wallet's seed phrase was saved with unusual spacing or capitals", {
+        description:
+          "Your funds are safe here, but other wallet apps would not find them from the seed words alone. Keep your backup file, and consider moving the funds to a freshly created wallet.",
+        duration: 20_000,
+      });
+    }
   };
 
   const lock = () => {
     setSession(null);
     setStage("unlock");
   };
+
+  // Lock after 15 minutes without any interaction, so keys do not stay
+  // usable in an unattended tab.
+  const unlocked = session !== null;
+  useEffect(() => {
+    if (!unlocked) return;
+    let last = Date.now();
+    const touch = () => { last = Date.now(); };
+    const check = () => {
+      if (Date.now() - last < IDLE_LOCK_MS) return;
+      setSession(null);
+      setStage("unlock");
+      toast.info("Wallet locked after 15 minutes of inactivity");
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    for (const ev of events) window.addEventListener(ev, touch, { passive: true });
+    document.addEventListener("visibilitychange", check);
+    const timer = window.setInterval(check, 15_000);
+    return () => {
+      for (const ev of events) window.removeEventListener(ev, touch);
+      document.removeEventListener("visibilitychange", check);
+      window.clearInterval(timer);
+    };
+  }, [unlocked]);
 
   // Re-prompt for passphrase, derive next account, persist, return updated session.
   const addDerivedAccount = async (passphrase: string, type: AddressType = "legacy"): Promise<void> => {
@@ -216,8 +277,10 @@ export function Wallet() {
     const blob = loadVault();
     if (!blob) throw new Error("Vault missing");
     const v = await decryptJson<VaultPayload>(blob, passphrase);
-    const text = value.trim();
-    if (!text) throw new Error("Empty value");
+    const typed = value.trim();
+    if (!typed) throw new Error("Empty value");
+    // A seed phrase is stored in its one standard spelling; a private key as typed.
+    const text = typed.split(/\s+/).length >= 12 ? canonicalMnemonic(typed) : typed;
 
     const updated: VaultPayload = { ...v };
     const newAccounts: AccountKey[] = [];
@@ -615,6 +678,7 @@ function CreateOrImportScreen({
       setBusy(true);
       try {
         const payload = await decryptJson<VaultPayload>(restoreBlob, pass1);
+        if (!confirmReplaceExistingVault()) return;
         saveVault(restoreBlob);
         onCreated(payload);
         setPass1("");
@@ -655,10 +719,14 @@ function CreateOrImportScreen({
           setBusy(false);
           return;
         }
-        payload.mnemonic = mnemonic.trim();
+        payload.mnemonic = canonicalMnemonic(mnemonic);
       } else {
-        const v = importValue.trim();
-        if (!v) return toast.error("Paste a seed phrase or WIF");
+        const typed = importValue.trim();
+        if (!typed) {
+          setBusy(false);
+          return toast.error("Paste a seed phrase or WIF");
+        }
+        const v = typed.split(/\s+/).length >= 12 ? canonicalMnemonic(typed) : typed;
         if (v.split(/\s+/).length >= 12) {
           const ok = await validateMnemonic(v);
           if (!ok) {
@@ -679,6 +747,7 @@ function CreateOrImportScreen({
         }
       }
 
+      if (!confirmReplaceExistingVault()) return;
       const blob = await encryptJson(payload, pass1);
       saveVault(blob);
       triggerVaultDownload();
@@ -701,9 +770,9 @@ function CreateOrImportScreen({
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as EncryptedBlob;
-      if (!parsed || parsed.v !== 1 || !parsed.salt || !parsed.iv || !parsed.ct) {
-        throw new Error("Not a ISK wallet backup file");
+      const parsed: unknown = JSON.parse(text);
+      if (!isEncryptedBlob(parsed)) {
+        throw new Error("Not an ISK wallet backup file");
       }
       setRestoreBlob(parsed);
       setRestoreFileName(file.name);
@@ -1853,6 +1922,10 @@ function AccountPanel({
               Adds <span className="font-mono text-xs">{counterpart?.address}</span> to your wallet
               using the same private key as <span className="font-medium">{account.label}</span>.
               Enter your password to re-encrypt the vault.
+              <span className="mt-2 block font-medium text-destructive">
+                Important: your seed words alone will NOT bring this address back. Only your
+                encrypted backup file (and its password) can. A fresh backup downloads when you add it — keep it.
+              </span>
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -1980,8 +2053,7 @@ function SendPanel({
 
   useEffect(() => {
     esplora.feeRates().then((r) => {
-      const f = Math.max(r.halfHourFee ?? TXC_DEFAULT_FEE_RATE, 2);
-      setFeeRate(f);
+      setFeeRate(clampFeeRate(Math.max(r.halfHourFee ?? TXC_DEFAULT_FEE_RATE, 2)));
     });
   }, []);
 
@@ -2070,11 +2142,11 @@ function SendPanel({
       for (const u of confirmed) {
         selected.push(u);
         total += u.value;
-        const estFee = (10 + 148 * selected.length + 34 * (outputs.length + 1)) * feeRate;
+        const estFee = Math.ceil((10 + 148 * selected.length + 34 * (outputs.length + 1)) * feeRate);
         if (total >= sendTotal + estFee) { satisfied = true; break; }
       }
       if (!satisfied) {
-        const estFee = (10 + 148 * selected.length + 34 * (outputs.length + 1)) * feeRate;
+        const estFee = Math.ceil((10 + 148 * selected.length + 34 * (outputs.length + 1)) * feeRate);
         const shortBy = sendTotal + estFee - total;
         throw new Error(`Insufficient funds after fees — short by ~${satsToTxc(shortBy)} ISK.`);
       }
@@ -2092,6 +2164,14 @@ function SendPanel({
       if (
         !confirm(
           `Send ${outputs.length} output${outputs.length > 1 ? "s" : ""}:\n${summary}\n\nTotal: ${satsToTxc(sendTotal)} ISK\nNetwork fee: ${satsToTxc(feeSats)} ISK (${feeRate} sat/vB)\n\nProceed?`,
+        )
+      ) {
+        return;
+      }
+      if (
+        isUnusuallyHighFee(feeSats, sendTotal) &&
+        !confirm(
+          `Unusually high fee: ${satsToTxc(feeSats)} ISK to send ${satsToTxc(sendTotal)} ISK.\n\nSend anyway?`,
         )
       ) {
         return;
@@ -2210,10 +2290,11 @@ function SendPanel({
                     <Scanner
                       onScan={(results) => {
                         const text = results[0]?.rawValue;
-                        if (text) {
-                          updateRecipient(i, { address: text.replace(/^iskander:/i, "").split("?")[0] });
-                          setScanningIdx(null);
-                        }
+                        if (!text) return;
+                        const scanned = addressFromScan(text);
+                        if (scanned) updateRecipient(i, { address: scanned });
+                        else toast.error("That QR code is not an ISK address");
+                        setScanningIdx(null);
                       }}
                       onError={() => setScanningIdx(null)}
                       constraints={{ facingMode: "environment" }}
@@ -2238,7 +2319,9 @@ function SendPanel({
                           try { return s + txcToSats(x.amount || "0"); } catch { return s; }
                         }, 0);
                         const estFee = Math.ceil((10 + 148 * numInputs + 34 * (recipients.length + 1)) * feeRate) + 50;
-                        const max = Math.max(0, balance - estFee - otherSats);
+                        // Spendable now = mature confirmed coins; freshly mined ones are still locked.
+                        const spendable = confirmedUtxos.reduce((sum, u) => sum + u.value, 0);
+                        const max = Math.max(0, spendable - estFee - otherSats);
                         updateRecipient(i, { amount: satsToTxc(max) });
                       }}
                       disabled={confirmedUtxos.length === 0}
@@ -2269,7 +2352,7 @@ function SendPanel({
               value={command}
               onChange={(e) => setCommand(e.target.value)}
               className="font-mono text-xs sm:text-sm"
-              placeholder={`Examples:\n\nsend T... 1.25\n\nsendmany T...A 0.5 T...B 0.25 T...C 0.1\n\n{ "T...A": 0.5, "T...B": 0.25 }\n\n# or one per line:\nT...A 0.5\nT...B 0.25`}
+              placeholder={`Examples:\n\nsend K... 1.25\n\nsendmany K...A 0.5 K...B 0.25 K...C 0.1\n\n{ "K...A": 0.5, "K...B": 0.25 }\n\n# or one per line:\nK...A 0.5\nK...B 0.25`}
             />
             <p className="text-xs text-muted-foreground">
               Verbs <code>send</code> / <code>sendmany</code> are optional. Amounts are in ISK.
@@ -2283,8 +2366,10 @@ function SendPanel({
             id="fee"
             type="number"
             min={1}
+            max={TXC_MAX_FEE_RATE}
+            step={1}
             value={feeRate}
-            onChange={(e) => setFeeRate(Math.max(1, Number(e.target.value) || 1))}
+            onChange={(e) => setFeeRate(clampFeeRate(Number(e.target.value)))}
           />
         </div>
         <Button className="w-full" onClick={send} disabled={busy}>
@@ -2657,7 +2742,7 @@ function SweepDialog({
   useEffect(() => {
     if (open) {
       esplora.feeRates().then((r) => {
-        setFeeRate(Math.max(r.halfHourFee ?? TXC_DEFAULT_FEE_RATE, 2));
+        setFeeRate(clampFeeRate(Math.max(r.halfHourFee ?? TXC_DEFAULT_FEE_RATE, 2)));
       }).catch(() => {});
     }
   }, [open]);
@@ -2713,7 +2798,7 @@ function SweepDialog({
   const totalSats = fundedKeys.reduce((s, k) => s + k.balance, 0);
   const totalUtxos = fundedKeys.reduce((s, k) => s + k.utxos.length, 0);
   const estVBytes = 10 + 148 * totalUtxos + 34;
-  const estFee = Math.max(estVBytes * feeRate, 250);
+  const estFee = Math.max(Math.ceil(estVBytes * feeRate), 250);
   const estSend = totalSats - estFee;
 
   const sweep = async () => {
@@ -2849,7 +2934,7 @@ function SweepDialog({
 
             <DialogFooter>
               <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
-              <Button onClick={sweep} disabled={fundedKeys.length === 0 || estSend <= 546}>
+              <Button onClick={sweep} disabled={fundedKeys.length === 0 || estSend < TXC_DUST_SATS}>
                 Sweep {satsToTxc(Math.max(0, estSend))} ISK
               </Button>
             </DialogFooter>

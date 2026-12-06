@@ -22,6 +22,19 @@ export const TXC_BIP84_BASE = `m/84'/${TXC_COIN_TYPE}'/0'/0`;
 export const TXC_DECIMALS = 8;
 export const TXC_DUST_SATS = 10_000;
 export const TXC_DEFAULT_FEE_RATE = 5; // sat/vB
+export const TXC_MAX_FEE_RATE = 500; // sat/vB — anything above is a typo, not a choice
+
+/** Whole-number fee rate inside the allowed range, whatever was typed. */
+export function clampFeeRate(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(TXC_MAX_FEE_RATE, Math.max(1, Math.round(value)));
+}
+
+/** A fee worth a second look: over 5% of the amount sent (and not trivial), or over 1 ISK. */
+export function isUnusuallyHighFee(feeSats: number, sendSats: number): boolean {
+  if (feeSats > 100_000_000) return true;
+  return feeSats > 100_000 && feeSats > sendSats * 0.05;
+}
 
 export const TXC_API_BASE = "https://mempool.iskandercoin.com/api";
 export const TXC_EXPLORER_TX = (txid: string) =>

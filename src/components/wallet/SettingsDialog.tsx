@@ -270,7 +270,7 @@ function RevealPanel({
       ) : (
         <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
           <div className="flex items-center justify-between">
-            <Label className="text-xs">Private key (WIF, compressed)</Label>
+            <Label className="text-xs">Private key (WIF)</Label>
             <Button size="sm" variant="ghost" onClick={() => setShow((s) => !s)}>
               {show ? <EyeOff className="mr-1 h-3.5 w-3.5" /> : <Eye className="mr-1 h-3.5 w-3.5" />}
               {show ? "Hide" : "Show"}

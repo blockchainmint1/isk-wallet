@@ -868,7 +868,7 @@ export function MigrationScreen({ onDone }: Props) {
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <a
-                      href={`${TXC_EXPLORER_TX}${sweepInfo.txid}`}
+                      href={TXC_EXPLORER_TX(sweepInfo.txid)}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center text-xs text-primary underline"
