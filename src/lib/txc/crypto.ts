@@ -11,7 +11,7 @@ const V1_ITERATIONS = 250_000;
 const V2_ITERATIONS = 600_000;
 // Which version new saves are written in. Stays 1 until a release that can
 // READ version 2 is live on the published site; only then change it to 2.
-export const VAULT_WRITE_VERSION: 1 | 2 = 1;
+export const VAULT_WRITE_VERSION: 1 | 2 = 2;
 const MIN_ITERATIONS = 100_000;
 const MAX_ITERATIONS = 10_000_000;
 

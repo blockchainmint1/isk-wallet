@@ -112,8 +112,9 @@ async function encryptV2(data: unknown, pass: string, iter: number): Promise<Enc
 }
 
 test("today's vaults still open, and a stronger future vault opens too", async () => {
-  const today = await encryptJson({ hello: "isk" }, "correct horse battery");
+  const today = await encryptJson({ hello: "isk" }, "correct horse battery", 1);
   expect(today.v).toBe(1);
+  expect((await encryptJson({}, "correct horse battery")).v).toBe(2);
   expect(await decryptJson<{ hello: string }>(today, "correct horse battery")).toEqual({ hello: "isk" });
   const stronger = await encryptV2({ hello: "isk" }, "correct horse battery", 600_000);
   expect(await decryptJson<{ hello: string }>(stronger, "correct horse battery")).toEqual({ hello: "isk" });

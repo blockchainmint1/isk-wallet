@@ -282,6 +282,14 @@ export function Wallet() {
     // A seed phrase is stored in its one standard spelling; a private key as typed.
     const text = typed.split(/\s+/).length >= 12 ? canonicalMnemonic(typed) : typed;
 
+    // Checked against the vault as stored right now, so repeats inside one
+    // bulk import are caught as well.
+    const alreadyHeld =
+      v.mnemonic === text ||
+      (v.extraSeeds ?? []).some((e) => e.mnemonic === text) ||
+      (v.imported ?? []).some((e) => e.wif === text);
+    if (alreadyHeld) throw new Error("That seed phrase or key is already in this wallet");
+
     const updated: VaultPayload = { ...v };
     const newAccounts: AccountKey[] = [];
 

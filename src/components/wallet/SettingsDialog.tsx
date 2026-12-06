@@ -114,7 +114,10 @@ function PassphrasePanel({ onChange }: { onChange: (current: string, next: strin
     setBusy(true);
     try {
       await onChange(current, next);
-      toast.success("Password changed");
+      toast.success("Password changed", {
+        description: "Backup files you saved earlier still open with the old password. Download a fresh backup now.",
+        duration: 12000,
+      });
       setCurrent("");
       setNext("");
       setConfirm("");
