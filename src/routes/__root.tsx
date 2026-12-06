@@ -6,6 +6,7 @@ import {
   useRouter,
   HeadContent,
   Scripts,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
 
 import appCss from "../styles.css?url";
@@ -32,7 +33,7 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
 
@@ -82,8 +83,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:site", content: "@Lovable" },
       { name: "twitter:title", content: "ISK Web Wallet" },
       { name: "twitter:description", content: "Iskander Coin web wallet" },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/91429590-cdae-49fe-b535-6916926fc009/id-preview-69680108--252d820e-de1c-44a4-b578-2e43b058de43.lovable.app-1780136669990.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/91429590-cdae-49fe-b535-6916926fc009/id-preview-69680108--252d820e-de1c-44a4-b578-2e43b058de43.lovable.app-1780136669990.png" },
     ],
     links: [
       {

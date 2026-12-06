@@ -1,4 +1,4 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { Wallet } from "@/components/wallet/Wallet";
 
@@ -12,6 +12,8 @@ export const Route = createFileRoute("/")({
           "A non-custodial, browser-based wallet for Iskander (ISK). Your keys never leave this device.",
       },
       { property: "og:title", content: "Iskander Wallet" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       {
         property: "og:description",
         content:
@@ -67,7 +69,7 @@ function FallbackScreen({
   );
 }
 
-function RouteErrorBoundary({ error, reset }: { error: Error; reset: () => void }) {
+function RouteErrorBoundary({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   useEffect(() => {
     // eslint-disable-next-line no-console
@@ -78,7 +80,7 @@ function RouteErrorBoundary({ error, reset }: { error: Error; reset: () => void 
       <div className="w-full max-w-md rounded-lg border border-border bg-card p-6 text-center shadow-sm">
         <h1 className="mb-2 text-lg font-semibold">Wallet failed to load</h1>
         <p className="mb-4 break-words text-sm text-muted-foreground">
-          {error?.message || "Unexpected error"}
+          {(error instanceof Error ? error.message : "") || "Unexpected error"}
         </p>
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
           <button

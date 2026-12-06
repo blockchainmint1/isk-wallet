@@ -63,6 +63,48 @@ const TOO_MANY_UTXOS_RE = /too many.*unspent/i;
 // Per-session cache: coinbase-ness of a tx never changes.
 const coinbaseCache = new Map<string, boolean>();
 
+// Several selected outputs can share a parent transaction. Share its lookup
+// while signing, and retry a missing result through the alternate ISK host.
+const pendingHexLookups = new Map<string, Promise<string>>();
+
+async function transactionHex(txid: string): Promise<string> {
+  if (!/^[a-f0-9]{64}$/i.test(txid)) throw new Error("Invalid transaction ID");
+  const key = txid.toLowerCase();
+  const existing = pendingHexLookups.get(key);
+  if (existing) return existing;
+
+  const lookup = (async () => {
+    let hex: string;
+    try {
+      hex = await get<string>(`/tx/${key}/hex`);
+    } catch (err) {
+      if (!(err instanceof EsploraHttpError) || err.status !== 404) throw err;
+      const response = await fetch(`https://api.mempool.iskandercoin.com/api/tx/${key}/hex`);
+      if (!response.ok) {
+        throw new Error(
+          "The explorer cannot retrieve a transaction needed to prepare this send. Nothing was sent. Please try again shortly; if it continues, the explorer needs attention.",
+        );
+      }
+      hex = await response.text();
+    }
+    const clean = hex.trim();
+    if (!/^(?:[a-f0-9]{2})+$/i.test(clean)) {
+      throw new Error("The explorer returned invalid transaction data. Nothing was sent. Please try again shortly.");
+    }
+    const { Transaction } = await import("bitcoinjs-lib");
+    if (Transaction.fromHex(clean).getId() !== key) {
+      throw new Error("The explorer returned a different transaction. Nothing was sent.");
+    }
+    return clean;
+  })();
+  pendingHexLookups.set(key, lookup);
+  try {
+    return await lookup;
+  } finally {
+    pendingHexLookups.delete(key);
+  }
+}
+
 export const esplora = {
   tipHeight: () => get<number>("/blocks/tip/height"),
   feeRates: () =>
@@ -104,7 +146,7 @@ export const esplora = {
   addressUtxosResolved(a: string): Promise<Utxo[]> { return this.addressUtxos(a); },
   addressTxs: (a: string) => get<Tx[]>(`/address/${a}/txs`),
   tx: (txid: string) => get<Tx>(`/tx/${txid}`),
-  txHex: (txid: string) => get<string>(`/tx/${txid}/hex`),
+  txHex: transactionHex,
   async isCoinbase(txid: string): Promise<boolean> {
     const hit = coinbaseCache.get(txid);
     if (hit !== undefined) return hit;
