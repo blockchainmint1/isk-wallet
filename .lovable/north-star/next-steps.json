@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "run_id": "01a275de-1ae1-7007-bd4a-4b34d996f46f",
+  "refreshed_at": "2026-12-14T18:46:17.45696004Z",
+  "nudged_at": "2026-12-14T18:43:37.186Z",
+  "period": "December 7 – December 14, 2026",
+  "window": {
+    "from": "2026-12-07",
+    "to": "2026-12-14",
+    "visits": 99
+  },
+  "reports": [],
+  "steps": [
+    {
+      "id": "tell-holders-about-wallet",
+      "lane": "reach",
+      "title": "Tell ISK holders where to find the wallet",
+      "status": "open",
+      "why": "2 of 99 visits arrived by a link from another site; the other 97 came with no referring site.",
+      "problem": "Few ISK holders arrive at the wallet from other sites",
+      "cause": "Almost no visits come through a link elsewhere, so holders who don't already know the wallet's address don't land on it.",
+      "kind": "change",
+      "target": {
+        "metric": "Transactions accepted by the network each week",
+        "window_days": 14
+      },
+      "cta": "Post the wallet to holders",
+      "change": "Post a how-to-start note in the Iskander community channel, so holders can open a wallet.",
+      "message": "Help me write one short post for the Iskander community that tells ISK holders the wallet exists and how to create or import a wallet in it. Only 2 of 99 visits last week came from a link on another site. Ask me which channel I'll post it in. This is step tell-holders-about-wallet in .lovable/north-star/next-steps.json.",
+      "context": "Visits 2026-12-07 to 2026-12-14: 99 in all, none flagged as bots; 10 of them were automated probes of sitemap addresses that never opened the wallet. 97 of 99 visits had no referring site, 2 came from other sites. All 99 visits were on the custom domain. Of 89 visits that opened the wallet, 35 tapped the main Unlock or Create button and 12 clicked inside the opened wallet. No marketing research or plan is saved yet. Skill: marketing."
+    },
+    {
+      "id": "count-accepted-transactions",
+      "lane": "measurement",
+      "title": "Count each send the network accepts",
+      "status": "open",
+      "problem": "You can't see how many sends the network accepts each week",
+      "cause": "The app keeps no count of the sends the network takes in.",
+      "kind": "instrumentation",
+      "target": {
+        "metric": "Transactions accepted by the network each week",
+        "window_days": 14
+      },
+      "cta": "Count each accepted send",
+      "change": "Include every Send, combined-wallet send and sweep that goes through, so you see weekly totals.",
+      "message": "Count every transaction the network accepts from the wallet: the plain Send, the send from a seed's combined wallet card, and both old-wallet sweeps, once per accepted transaction, with no address, amount or key attached. Nothing counts these today. This is step count-accepted-transactions in .lovable/north-star/next-steps.json.",
+      "context": "No project event was recorded in the 7 days to 2026-12-14 and the app saves no record of its own sends. A send is accepted where the broadcast call returns a transaction id: the single-account Send panel, the HD wallet panel send, the sweep dialog and the migration screen sweep. Count once per returned id; attach no address, amount, key or id. Visits 2026-12-07 to 2026-12-14: 99, of which 10 were automated sitemap probes. Skill: user-app-events-instrumentation."
+    }
+  ]
+}
