@@ -135,3 +135,33 @@ test("a wallet file claiming absurdly weak or huge stretching is refused", async
   expect(isEncryptedBlob({ ...weak, iter: 999_999_999 })).toBe(false);
   await expect(decryptJson(weak as EncryptedBlob, "p")).rejects.toThrow("Unrecognised");
 });
+
+test("an old-style coin whose reported amount differs from the blockchain record is refused", async () => {
+  const account = await deriveAccount(SEED, 0, "legacy");
+  const dest = (await deriveAccount(SEED, 1, "legacy")).address;
+  const { address: addr, Transaction: Tx } = await import("bitcoinjs-lib");
+  const { TXC_NETWORK } = await import("../src/lib/txc/network");
+  const parent = new Tx();
+  parent.addInput(new Uint8Array(32).fill(7), 0);
+  parent.addOutput(addr.toOutputScript(account.address, TXC_NETWORK), 5_000_000n);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(parent.toHex())) as unknown as typeof fetch;
+  try {
+    const spend = (value: number) =>
+      buildAndSign({
+        account,
+        utxos: [{ txid: parent.getId(), vout: 0, value }],
+        outputs: [{ address: dest, amountSats: 50_000 }],
+        feeRate: 2,
+      });
+    // Explorer under-reports 0.05 ISK as 0.001: the rest would have gone to miners.
+    await expect(spend(100_000)).rejects.toThrow(/does not match the blockchain record/);
+    // The true amount still sends, with ordinary change.
+    const { hex, feeSats } = await spend(5_000_000);
+    const tx = Tx.fromHex(hex);
+    expect(tx.outs.length).toBe(2);
+    expect(feeSats).toBeLessThan(1_000);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

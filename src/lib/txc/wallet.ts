@@ -339,6 +339,26 @@ function inputVBytes(type: AddressType): number {
   return type === "segwit" ? 68 : 148;
 }
 
+/**
+ * Parent transaction of an old-style input, after confirming that the output
+ * being spent really holds the amount the explorer reported. Change is worked
+ * out from those amounts, so an under-reported coin would otherwise leave the
+ * wallet as an unintended fee.
+ */
+function checkedParent(
+  bitcoin: typeof import("bitcoinjs-lib"),
+  parentHex: string,
+  u: { txid: string; vout: number; value: number },
+): Uint8Array {
+  const out = bitcoin.Transaction.fromHex(parentHex).outs[u.vout];
+  if (!out || BigInt(out.value) !== BigInt(u.value)) {
+    throw new Error(
+      "The explorer reported an amount that does not match the blockchain record for one of your coins. Nothing was sent. Please try again shortly.",
+    );
+  }
+  return hexToBytes(parentHex);
+}
+
 /** Whole-sat fee for an estimated size; the rate is forced to a sane whole number first. */
 export function feeForVBytes(estVBytes: number, feeRate: number): number {
   return Math.max(Math.ceil(estVBytes * clampFeeRate(feeRate)), 250);
@@ -377,7 +397,7 @@ export async function buildAndSign(args: {
       psbt.addInput({
         hash: u.txid,
         index: u.vout,
-        nonWitnessUtxo: hexToBytes(prevHexes[i]),
+        nonWitnessUtxo: checkedParent(bitcoin, prevHexes[i], u),
       });
     }
   });
@@ -447,7 +467,7 @@ export async function buildAndSignWithOutputs(args: {
       psbt.addInput({
         hash: u.txid,
         index: u.vout,
-        nonWitnessUtxo: hexToBytes(prevHexes[i]),
+        nonWitnessUtxo: checkedParent(bitcoin, prevHexes[i], u),
       });
     }
   });
@@ -528,7 +548,7 @@ export async function buildAndSignSweep(args: {
       psbt.addInput({
         hash: u.txid,
         index: u.vout,
-        nonWitnessUtxo: hexToBytes(hexByIdx.get(i)!),
+        nonWitnessUtxo: checkedParent(bitcoin, hexByIdx.get(i)!, u),
       });
     }
   });
@@ -601,7 +621,7 @@ export async function buildAndSignPooled(args: {
       psbt.addInput({
         hash: u.txid,
         index: u.vout,
-        nonWitnessUtxo: hexToBytes(hexByIdx.get(i)!),
+        nonWitnessUtxo: checkedParent(bitcoin, hexByIdx.get(i)!, u),
       });
     }
   });
